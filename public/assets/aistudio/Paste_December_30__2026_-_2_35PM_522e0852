@@ -1,0 +1,1070 @@
+Taara v4: Design Code and Build Blueprint
+This document gives Google AI Studio real Kotlin starter code for the design and core logic, not only a description. The look follows the pastel planner style of your references, with original branding, artwork and copy. It is not a one-to-one clone of any app.
+The code has not been compiled here, so expect to fix some errors on the first build. It is a foundation, not the finished app.
+How to use
+1.  Create a new Android project in AI Studio.
+2.  Paste this first: “Create these files exactly under com.taara.app, keep minSdk 26, add Compose Material 3, material-icons-extended and lifecycle-viewmodel-compose, then build and fix errors without changing the design.”
+3.  Paste the code files in order. If AI Studio limits message size, send one file per message.
+4.  Run it, take screenshots, then use the screen prompts at the end.
+File 1: design/Theme.kt
+package com.taara.app.design
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+data class Accent(val main: Color, val tint: Color, val onMain: Color)
+
+enum class Module(private val light: Accent, private val dark: Accent) {
+    Today(
+        Accent(Color(0xFF50419A), Color(0xFFEAE6FC), Color.White),
+        Accent(Color(0xFFC6BCFF), Color(0xFF2A2550), Color(0xFF221858))
+    ),
+    Habits(
+        Accent(Color(0xFF126B4E), Color(0xFFDDF4E9), Color.White),
+        Accent(Color(0xFF8ADBB9), Color(0xFF143A2D), Color(0xFF003827))
+    ),
+    Notes(
+        Accent(Color(0xFFA23B55), Color(0xFFFDE4E7), Color.White),
+        Accent(Color(0xFFFFB2BF), Color(0xFF4A1F2A), Color(0xFF5F1128))
+    ),
+    Money(
+        Accent(Color(0xFF94531C), Color(0xFFFFF0CC), Color.White),
+        Accent(Color(0xFFFFC08A), Color(0xFF42290F), Color(0xFF4A2800))
+    ),
+    Planner(
+        Accent(Color(0xFF1C5B93), Color(0xFFDFF2FF), Color.White),
+        Accent(Color(0xFF9FCBFF), Color(0xFF14304A), Color(0xFF003258))
+    );
+
+    val accent: Accent
+        @Composable get() = if (LocalDarkTheme.current) dark else light
+}
+
+val LocalDarkTheme = staticCompositionLocalOf { false }
+
+object Dimens {
+    val screen = 20.dp
+    val gap = 12.dp
+    val section = 24.dp
+    val touch = 48.dp
+}
+
+object Radius {
+    val hero = RoundedCornerShape(28.dp)
+    val card = RoundedCornerShape(22.dp)
+    val button = RoundedCornerShape(16.dp)
+    val pill = RoundedCornerShape(50)
+}
+
+private val LightScheme = lightColorScheme(
+    primary = Color(0xFF50419A), onPrimary = Color.White,
+    background = Color(0xFFF6F5FA), onBackground = Color(0xFF191A36),
+    surface = Color.White, onSurface = Color(0xFF191A36),
+    onSurfaceVariant = Color(0xFF555B73), outlineVariant = Color(0xFFE4E2EE)
+)
+
+private val DarkScheme = darkColorScheme(
+    primary = Color(0xFFC6BCFF), onPrimary = Color(0xFF221858),
+    background = Color(0xFF11121C), onBackground = Color(0xFFEEEEF8),
+    surface = Color(0xFF1B1D2B), onSurface = Color(0xFFEEEEF8),
+    onSurfaceVariant = Color(0xFFB9BCD0), outlineVariant = Color(0xFF35384C)
+)
+
+// Replace SansSerif with DM Sans after adding the font files to res/font.
+private val Brand = FontFamily.SansSerif
+
+private fun style(size: Int, weight: FontWeight, line: Int) = TextStyle(
+    fontFamily = Brand, fontSize = size.sp, fontWeight = weight, lineHeight = line.sp
+)
+
+private val Type = Typography(
+    displaySmall = style(34, FontWeight.Bold, 40),
+    headlineMedium = style(26, FontWeight.Bold, 32),
+    titleLarge = style(21, FontWeight.Bold, 28),
+    titleMedium = style(18, FontWeight.SemiBold, 24),
+    bodyLarge = style(15, FontWeight.Normal, 22),
+    bodyMedium = style(14, FontWeight.Normal, 20),
+    labelLarge = style(15, FontWeight.SemiBold, 20),
+    labelMedium = style(13, FontWeight.Medium, 18)
+)
+
+@Composable
+fun TaaraTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDarkTheme provides dark) {
+        MaterialTheme(
+            colorScheme = if (dark) DarkScheme else LightScheme,
+            typography = Type,
+            content = content
+        )
+    }
+}
+File 2: design/Components.kt
+package com.taara.app.design
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Tinted page with two soft hills behind the header. */
+@Composable
+fun Backdrop(accent: Accent, content: @Composable BoxScope.() -> Unit) {
+    val canvas = MaterialTheme.colorScheme.background
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(canvas)
+            .drawBehind {
+                val h = 320.dp.toPx()
+                drawRect(accent.tint, size = Size(size.width, h * 0.6f))
+                drawRect(
+                    Brush.verticalGradient(listOf(accent.tint, canvas), startY = h * 0.6f, endY = h),
+                    topLeft = Offset(0f, h * 0.6f),
+                    size = Size(size.width, h * 0.4f)
+                )
+                val back = Path().apply {
+                    moveTo(0f, h * 0.78f)
+                    cubicTo(size.width * 0.3f, h * 0.5f, size.width * 0.65f, h * 0.95f, size.width, h * 0.45f)
+                    lineTo(size.width, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(back, accent.main.copy(alpha = 0.10f))
+                val front = Path().apply {
+                    moveTo(0f, h * 0.92f)
+                    cubicTo(size.width * 0.35f, h * 1.05f, size.width * 0.7f, h * 0.65f, size.width, h * 0.8f)
+                    lineTo(size.width, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(front, accent.main.copy(alpha = 0.08f))
+            },
+        content = content
+    )
+}
+
+@Composable
+fun SoftCard(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.surface,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(modifier.fillMaxWidth(), shape = Radius.card, color = color, shadowElevation = 2.dp) {
+        Column(Modifier.padding(16.dp), content = content)
+    }
+}
+
+@Composable
+fun SquareButton(
+    icon: ImageVector,
+    label: String,
+    accent: Accent,
+    filled: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(52.dp).semantics { contentDescription = label },
+        shape = Radius.button,
+        color = if (filled) accent.main else MaterialTheme.colorScheme.surface,
+        contentColor = if (filled) accent.onMain else MaterialTheme.colorScheme.onSurface
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null) }
+    }
+}
+
+@Composable
+fun IconTile(icon: ImageVector, accent: Accent, size: Dp = 48.dp) {
+    Box(
+        Modifier.size(size).clip(Radius.button).background(accent.tint),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = accent.main)
+    }
+}
+
+@Composable
+fun SegmentedPill(options: List<String>, selected: Int, accent: Accent, onSelect: (Int) -> Unit) {
+    Surface(shape = Radius.button, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)) {
+        Row(Modifier.fillMaxWidth().padding(4.dp)) {
+            options.forEachIndexed { index, text ->
+                val on = index == selected
+                val bg by animateColorAsState(
+                    if (on) MaterialTheme.colorScheme.surface else Color.Transparent, label = "segment"
+                )
+                Text(
+                    text,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(Radius.button)
+                        .background(bg)
+                        .selectable(selected = on, role = Role.Tab) { onSelect(index) }
+                        .padding(vertical = 14.dp),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (on) accent.main else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ActionPill(text: String, icon: ImageVector, accent: Accent, solid: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        shape = Radius.pill,
+        modifier = Modifier.heightIn(min = Dimens.touch),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (solid) accent.main else accent.tint,
+            contentColor = if (solid) accent.onMain else accent.main
+        )
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+fun CheckCircle(checked: Boolean, accent: Accent, label: String, onToggle: (Boolean) -> Unit) {
+    val scale by animateFloatAsState(
+        if (checked) 1f else 0.9f,
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "check"
+    )
+    Box(
+        Modifier
+            .size(Dimens.touch)
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onToggle)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .size(28.dp * scale)
+                .clip(CircleShape)
+                .background(if (checked) accent.main else Color.Transparent)
+                .border(2.5.dp, accent.main, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (checked) Icon(Icons.Rounded.Check, null, tint = accent.onMain, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+fun ProgressBar(progress: Float, accent: Accent) {
+    val value by animateFloatAsState(progress.coerceIn(0f, 1f), tween(500), label = "bar")
+    Box(Modifier.fillMaxWidth().height(8.dp).clip(Radius.pill).background(accent.main.copy(alpha = 0.15f))) {
+        Box(Modifier.fillMaxWidth(value).fillMaxHeight().clip(Radius.pill).background(accent.main))
+    }
+}
+
+@Composable
+fun ProgressRing(progress: Float, accent: Accent, size: Dp = 144.dp) {
+    val value by animateFloatAsState(progress.coerceIn(0f, 1f), tween(700), label = "ring")
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().padding(8.dp)) {
+            val stroke = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(accent.main.copy(alpha = 0.18f), 0f, 360f, false, style = stroke)
+            drawArc(accent.main, -90f, value * 360f, false, style = stroke)
+        }
+        Text(
+            "${(value * 100).toInt()}%",
+            style = MaterialTheme.typography.headlineMedium,
+            color = accent.main
+        )
+    }
+}
+File 3: design/Cards.kt
+package com.taara.app.design
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+@Composable
+fun TicketCard(title: String, target: LocalDateTime, now: LocalDateTime, icon: ImageVector, accent: Accent) {
+    val left = Duration.between(now, target).coerceAtLeast(Duration.ZERO)
+    val parts = listOf(
+        left.toDays() to "Days",
+        left.toHours() % 24 to "Hrs",
+        left.toMinutes() % 60 to "Min",
+        left.seconds % 60 to "Sec"
+    )
+    val hole = MaterialTheme.colorScheme.background
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(Radius.card).background(accent.tint)
+    ) {
+        Column(
+            Modifier.width(80.dp).fillMaxHeight().background(accent.main).padding(vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(target.format(DateTimeFormatter.ofPattern("MMM")).uppercase(), color = accent.onMain)
+            Text(target.dayOfMonth.toString(), color = accent.onMain, style = MaterialTheme.typography.displaySmall)
+            Text(target.format(DateTimeFormatter.ofPattern("EEE")), color = accent.onMain)
+        }
+        Canvas(Modifier.width(2.dp).fillMaxHeight()) {
+            drawLine(
+                hole, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 4.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f))
+            )
+            drawCircle(hole, 8.dp.toPx(), Offset(0f, 0f))
+            drawCircle(hole, 8.dp.toPx(), Offset(0f, size.height))
+        }
+        Column(Modifier.weight(1f).padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(icon, contentDescription = null, tint = accent.main)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                parts.forEach { (value, unit) ->
+                    Column(
+                        Modifier.weight(1f).clip(Radius.button).background(MaterialTheme.colorScheme.surface).padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(value.toString().padStart(2, '0'), color = accent.main, style = MaterialTheme.typography.titleLarge)
+                        Text(unit, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+data class Tool(val name: String, val icon: ImageVector, val module: Module)
+
+@Composable
+fun ToolGrid(tools: List<Tool>, onOpen: (Tool) -> Unit) {
+    SoftCard {
+        tools.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { tool ->
+                    Column(
+                        Modifier.weight(1f).clip(Radius.button).clickable { onOpen(tool) }.padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        IconTile(tool.icon, tool.module.accent, 52.dp)
+                        Spacer(Modifier.height(8.dp))
+                        Text(tool.name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+fun WeekStrip(today: LocalDate, done: Set<LocalDate>, accent: Accent) {
+    val monday = today.with(DayOfWeek.MONDAY)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        (0L..6L).forEach { offset ->
+            val day = monday.plusDays(offset)
+            val complete = day in done
+            val state = if (complete) "done" else if (day == today) "today" else "not done"
+            Column(
+                Modifier.semantics(mergeDescendants = true) { contentDescription = "$day, $state" },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (complete) accent.main else Color.Transparent)
+                        .border(2.dp, if (day == today) accent.main else Color.Transparent, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(day.dayOfMonth.toString(), color = if (complete) accent.onMain else MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
+}
+
+data class Sticky(val id: Long, val title: String, val body: String, val items: List<Pair<String, Boolean>>, val color: Module)
+
+@Composable
+fun StickyNoteCard(note: Sticky, modifier: Modifier = Modifier, onToggle: (Int) -> Unit) {
+    val accent = note.color.accent
+    Column(modifier.clip(Radius.card).background(accent.tint).padding(14.dp)) {
+        Text(note.title, style = MaterialTheme.typography.titleMedium)
+        if (note.body.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(note.body)
+        }
+        note.items.forEachIndexed { index, (text, checked) ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable { onToggle(index) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(checked = checked, onCheckedChange = null)
+                Spacer(Modifier.width(8.dp))
+                Text(text, textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None)
+            }
+        }
+        if (note.items.isNotEmpty()) {
+            ProgressBar(note.items.count { it.second } / note.items.size.toFloat(), accent)
+        }
+    }
+}
+
+@Composable
+fun DonutChart(values: List<Pair<Float, Color>>, label: String, modifier: Modifier = Modifier) {
+    val total = values.sumOf { it.first.toDouble() }.toFloat()
+    Box(modifier.size(150.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().padding(14.dp)) {
+            var start = -90f
+            values.forEach { (value, color) ->
+                val sweep = if (total > 0f) value / total * 360f else 0f
+                drawArc(color, start, (sweep - 2f).coerceAtLeast(0f), false, style = Stroke(26.dp.toPx()))
+                start += sweep
+            }
+        }
+        Text(label, style = MaterialTheme.typography.titleLarge)
+    }
+}
+File 4: domain/Rules.kt
+package com.taara.app.domain
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+
+data class Span(val start: LocalTime, val end: LocalTime)
+
+object GapFinder {
+    private fun LocalTime.minutes() = hour * 60 + minute
+    private fun time(m: Int) = LocalTime.of(m / 60, m % 60)
+
+    fun find(busy: List<Span>, from: LocalTime, to: LocalTime, minutes: Int, buffer: Int = 0): List<Span> {
+        val first = from.minutes()
+        val last = to.minutes()
+        val blocked = busy
+            .map { (it.start.minutes() - buffer).coerceIn(first, last.coerceAtLeast(first)) to
+                (it.end.minutes() + buffer).coerceIn(first, last.coerceAtLeast(first)) }
+            .filter { it.second > it.first }
+            .sortedBy { it.first }
+        val gaps = mutableListOf<Span>()
+        var cursor = first
+        for ((start, end) in blocked) {
+            if (start - cursor >= minutes) gaps += Span(time(cursor), time(start))
+            cursor = maxOf(cursor, end)
+        }
+        if (last - cursor >= minutes) gaps += Span(time(cursor), time(last))
+        return gaps
+    }
+}
+
+data class Flexible(val id: Long, val minutes: Int, val priority: Int)
+data class Rescue(val placed: Map<Long, Span>, val leftover: List<Long>)
+
+object RescuePlanner {
+    fun plan(tasks: List<Flexible>, fixed: List<Span>, now: LocalTime, dayEnd: LocalTime): Rescue {
+        val busy = fixed.toMutableList()
+        val placed = linkedMapOf<Long, Span>()
+        val leftover = mutableListOf<Long>()
+        tasks.sortedBy { it.priority }.forEach { task ->
+            val gap = GapFinder.find(busy, now, dayEnd, task.minutes).firstOrNull()
+            if (gap == null) {
+                leftover += task.id
+            } else {
+                val span = Span(gap.start, gap.start.plusMinutes(task.minutes.toLong()))
+                placed[task.id] = span
+                busy += span
+            }
+        }
+        return Rescue(placed, leftover)
+    }
+}
+
+object Streaks {
+    /** One missed scheduled day per week is forgiven. Today never breaks a streak. */
+    fun count(done: Set<LocalDate>, scheduled: Set<DayOfWeek>, today: LocalDate): Int {
+        val earliest = done.minOrNull() ?: return 0
+        val rested = mutableSetOf<LocalDate>()
+        var day = today
+        var total = 0
+        while (!day.isBefore(earliest)) {
+            if (day.dayOfWeek in scheduled) {
+                if (day in done) total++
+                else if (day != today && !rested.add(day.with(DayOfWeek.MONDAY))) break
+            }
+            day = day.minusDays(1)
+        }
+        return total
+    }
+}
+
+/** Pass SystemClock.elapsedRealtime() as now. Persist this object on every change. */
+data class FocusTimer(val targetMs: Long, val startedAt: Long? = null, val savedMs: Long = 0) {
+    val running get() = startedAt != null
+    fun elapsed(now: Long) = savedMs + (startedAt?.let { (now - it).coerceAtLeast(0) } ?: 0)
+    fun remaining(now: Long) = (targetMs - elapsed(now)).coerceAtLeast(0)
+    fun start(now: Long) = if (running) this else copy(startedAt = now)
+    fun pause(now: Long) = if (!running) this else copy(startedAt = null, savedMs = elapsed(now))
+    fun extend(ms: Long) = copy(targetMs = targetMs + ms)
+}
+File 5: test/RulesTest.kt
+package com.taara.app.domain
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class RulesTest {
+    private fun t(h: Int, m: Int = 0) = LocalTime.of(h, m)
+
+    @Test fun overlappingEventsAreMerged() {
+        val busy = listOf(Span(t(9), t(10)), Span(t(9, 30), t(11)), Span(t(13), t(14)))
+        assertEquals(
+            listOf(Span(t(8), t(9)), Span(t(11), t(13)), Span(t(14), t(15))),
+            GapFinder.find(busy, t(8), t(15), 60)
+        )
+    }
+
+    @Test fun rescueReportsWhatDoesNotFit() {
+        val result = RescuePlanner.plan(
+            listOf(Flexible(1, 30, 1), Flexible(2, 90, 2), Flexible(3, 45, 3)),
+            listOf(Span(t(14, 30), t(15))), t(14), t(16)
+        )
+        assertEquals(listOf(2L), result.leftover)
+        assertEquals(t(15), result.placed[3L]?.start)
+    }
+
+    @Test fun oneRestPassPerWeek() {
+        val every = DayOfWeek.values().toSet()
+        val monday = LocalDate.of(2026, 12, 28)
+        val today = monday.plusDays(3)
+        assertEquals(3, Streaks.count(setOf(monday, monday.plusDays(1), today), every, today))
+        assertEquals(1, Streaks.count(setOf(monday, today), every, today))
+    }
+
+    @Test fun pauseKeepsElapsedTime() {
+        val timer = FocusTimer(60_000).start(1_000).pause(11_000)
+        assertEquals(10_000L, timer.elapsed(99_000))
+        assertEquals(50_000L, timer.remaining(99_000))
+    }
+}
+File 6: AppViewModel.kt
+This holds in-memory sample data so the design runs at once. Phase 1 replaces it with Room.
+package com.taara.app
+
+import android.os.SystemClock
+import androidx.lifecycle.ViewModel
+import com.taara.app.design.Module
+import com.taara.app.design.Sticky
+import com.taara.app.domain.FocusTimer
+import com.taara.app.domain.GapFinder
+import com.taara.app.domain.Span
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+data class DayItem(
+    val id: Long, val title: String, val start: LocalTime, val end: LocalTime,
+    val module: Module, val done: Boolean = false
+)
+
+data class Expense(val category: String, val paise: Long)
+
+data class AppState(
+    val items: List<DayItem> = listOf(
+        DayItem(1, "Stretch and water", LocalTime.of(7, 0), LocalTime.of(7, 20), Module.Habits, true),
+        DayItem(2, "Physics revision", LocalTime.of(10, 0), LocalTime.of(11, 30), Module.Today),
+        DayItem(3, "Mock test review", LocalTime.of(16, 0), LocalTime.of(17, 0), Module.Planner)
+    ),
+    val habitDays: Set<LocalDate> = (1L..4L).map { LocalDate.now().minusDays(it) }.toSet(),
+    val habitMinutes: Int = 9,
+    val notes: List<Sticky> = listOf(
+        Sticky(1, "Exam bag", "", listOf("Admit card" to true, "Two pens" to false), Module.Habits),
+        Sticky(2, "Idea", "Explain one topic aloud after each session.", emptyList(), Module.Money)
+    ),
+    val expenses: List<Expense> = listOf(Expense("Books", 85000), Expense("Travel", 34000), Expense("Food", 52050)),
+    val budgetPaise: Long = 300000,
+    val timer: FocusTimer = FocusTimer(25 * 60_000L)
+)
+
+class AppViewModel : ViewModel() {
+    private val mutable = MutableStateFlow(AppState())
+    val state = mutable.asStateFlow()
+
+    fun toggle(id: Long) = mutable.update { s ->
+        s.copy(items = s.items.map { if (it.id == id) it.copy(done = !it.done) else it })
+    }
+
+    /** Places a new 30 minute task in the next free gap. Returns false if the day is full. */
+    fun quickAdd(title: String): Boolean {
+        val s = mutable.value
+        val now = LocalTime.now().withSecond(0).withNano(0)
+        val gap = GapFinder.find(s.items.map { Span(it.start, it.end) }, now, LocalTime.of(23, 0), 30)
+            .firstOrNull() ?: return false
+        val id = (s.items.maxOfOrNull { it.id } ?: 0) + 1
+        val item = DayItem(id, title, gap.start, gap.start.plusMinutes(30), Module.Today)
+        mutable.value = s.copy(items = (s.items + item).sortedBy { it.start })
+        return true
+    }
+
+    fun logHabit(minutes: Int) = mutable.update { s ->
+        val total = (s.habitMinutes + minutes).coerceAtMost(15)
+        val days = if (total == 15) s.habitDays + LocalDate.now() else s.habitDays
+        s.copy(habitMinutes = total, habitDays = days)
+    }
+
+    fun toggleNote(noteId: Long, index: Int) = mutable.update { s ->
+        s.copy(notes = s.notes.map { n ->
+            if (n.id != noteId) n else n.copy(items = n.items.mapIndexed { i, p ->
+                if (i == index) p.first to !p.second else p
+            })
+        })
+    }
+
+    fun startOrPause() = mutable.update { s ->
+        val now = SystemClock.elapsedRealtime()
+        s.copy(timer = if (s.timer.running) s.timer.pause(now) else s.timer.start(now))
+    }
+
+    fun addFive() = mutable.update { it.copy(timer = it.timer.extend(5 * 60_000L)) }
+
+    fun reset() = mutable.update { it.copy(timer = FocusTimer(25 * 60_000L)) }
+}
+File 7: Screens.kt
+package com.taara.app
+
+import android.os.SystemClock
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.dp
+import com.taara.app.design.*
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
+
+private val clock = DateTimeFormatter.ofPattern("h:mm a")
+
+@Composable
+fun rememberNow(): LocalDateTime {
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            now = LocalDateTime.now()
+        }
+    }
+    return now
+}
+
+@Composable
+private fun Page(module: Module, content: LazyListScope.() -> Unit) {
+    Backdrop(module.accent) {
+        LazyColumn(
+            Modifier.fillMaxSize().statusBarsPadding(),
+            contentPadding = PaddingValues(Dimens.screen),
+            verticalArrangement = Arrangement.spacedBy(Dimens.gap),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun Title(text: String, sub: String) {
+    Column {
+        Text(text, style = MaterialTheme.typography.displaySmall)
+        Text(sub, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun HeroNowCard(item: DayItem?, onFocus: () -> Unit) {
+    val accent = Module.Today.accent
+    Box(Modifier.fillMaxWidth().clip(Radius.hero).background(accent.main)) {
+        Canvas(Modifier.matchParentSize()) {
+            drawCircle(Color(0xFFFFCF7A), 34.dp.toPx(), Offset(size.width * 0.8f, size.height * 0.34f))
+            val hill = Path().apply {
+                moveTo(0f, size.height)
+                quadraticBezierTo(size.width * 0.55f, size.height * 0.4f, size.width, size.height * 0.72f)
+                lineTo(size.width, size.height)
+                close()
+            }
+            drawPath(hill, Color.White.copy(alpha = 0.16f))
+        }
+        Column(Modifier.padding(20.dp)) {
+            val active = item != null && !LocalTime.now().isBefore(item.start)
+            Text(if (item == null) "ALL CLEAR" else if (active) "HAPPENING NOW" else "UP NEXT", color = accent.onMain)
+            Spacer(Modifier.height(12.dp))
+            Text(item?.title ?: "Your day is open", color = accent.onMain, style = MaterialTheme.typography.headlineMedium)
+            if (item != null) {
+                Text("${item.start.format(clock)} to ${item.end.format(clock)}", color = accent.onMain)
+            }
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onFocus,
+                shape = Radius.pill,
+                colors = ButtonDefaults.buttonColors(containerColor = accent.onMain, contentColor = accent.main)
+            ) {
+                Icon(Icons.Rounded.PlayArrow, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Start focus")
+            }
+        }
+    }
+}
+
+@Composable
+fun TodayScreen(state: AppState, vm: AppViewModel, onFocus: () -> Unit, onMore: () -> Unit) {
+    val now = rememberNow()
+    var adding by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    var full by remember { mutableStateOf(false) }
+    val accent = Module.Today.accent
+    val current = state.items.firstOrNull { !it.done && it.end.isAfter(now.toLocalTime()) }
+    val done = state.items.count { it.done }
+
+    Page(Module.Today) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Title("Today", now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM"))) }
+                SquareButton(Icons.Rounded.Add, "Add task", accent, true) { adding = true; full = false }
+                Spacer(Modifier.width(8.dp))
+                SquareButton(Icons.Rounded.Menu, "More", accent, false, onMore)
+            }
+        }
+        item { HeroNowCard(current, onFocus) }
+        item {
+            Row {
+                Text("Your day", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text("$done of ${state.items.size} done")
+            }
+            Spacer(Modifier.height(8.dp))
+            ProgressBar(if (state.items.isEmpty()) 0f else done / state.items.size.toFloat(), Module.Habits.accent)
+        }
+        items(state.items, key = { it.id }) { item ->
+            SoftCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(Icons.Rounded.Schedule, item.module.accent)
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text(item.title, style = MaterialTheme.typography.titleMedium)
+                        Text("${item.start.format(clock)} to ${item.end.format(clock)}", style = MaterialTheme.typography.labelMedium)
+                    }
+                    CheckCircle(item.done, item.module.accent, "Done: ${item.title}") { vm.toggle(item.id) }
+                }
+            }
+        }
+        item {
+            TicketCard(
+                "Board exam", LocalDate.of(2027, 3, 1).atTime(9, 0), now,
+                Icons.Rounded.School, Module.Notes.accent
+            )
+        }
+    }
+
+    if (adding) {
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text("New 30 minute task") },
+            text = {
+                Column {
+                    OutlinedTextField(draft, { draft = it }, label = { Text("Task name") })
+                    if (full) Text("No free 30 minutes left before 11 PM.", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = draft.isNotBlank(),
+                    onClick = {
+                        if (vm.quickAdd(draft.trim())) {
+                            draft = ""
+                            adding = false
+                        } else full = true
+                    }
+                ) { Text("Add") }
+            },
+            dismissButton = { TextButton({ adding = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+fun PlanScreen(state: AppState, vm: AppViewModel, onFocus: () -> Unit) {
+    var view by remember { mutableStateOf(1) }
+    val accent = Module.Today.accent
+    Page(Module.Planner) {
+        item { Title("Daily plan", LocalDate.now().format(DateTimeFormatter.ofPattern("d MMM yyyy"))) }
+        item { SegmentedPill(listOf("List", "Timeline"), view, accent) { view = it } }
+        items(state.items, key = { it.id }) { item ->
+            val tone = item.module.accent
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                if (view == 1) {
+                    Column(Modifier.width(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(item.start.format(DateTimeFormatter.ofPattern("h:mm")), style = MaterialTheme.typography.titleMedium)
+                        Text(item.start.format(DateTimeFormatter.ofPattern("a")), style = MaterialTheme.typography.labelMedium)
+                    }
+                    Box(Modifier.width(24.dp).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.width(3.dp).fillMaxHeight().background(tone.main.copy(alpha = 0.3f)))
+                        Box(Modifier.padding(top = 6.dp).size(14.dp).clip(CircleShape).background(tone.main))
+                    }
+                }
+                SoftCard(Modifier.weight(1f), color = tone.tint) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.title, style = MaterialTheme.typography.titleMedium)
+                            Text("${item.start.format(clock)} to ${item.end.format(clock)}")
+                        }
+                        CheckCircle(item.done, tone, "Done: ${item.title}") { vm.toggle(item.id) }
+                    }
+                    if (!item.done) ActionPill("Start focus", Icons.Rounded.PlayArrow, tone, true, onFocus)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FocusScreen(state: AppState, vm: AppViewModel) {
+    var tick by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(state.timer) {
+        do {
+            tick = SystemClock.elapsedRealtime()
+            delay(250)
+        } while (state.timer.running && state.timer.remaining(tick) > 0)
+    }
+    val left = (state.timer.remaining(tick) + 999) / 1000
+    val accent = Module.Today.accent
+    Page(Module.Today) {
+        item { Title("Focus", if (left == 0L) "Session complete" else "One thing at a time") }
+        item {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(32.dp))
+                ProgressRing(state.timer.elapsed(tick) / state.timer.targetMs.toFloat(), accent, 260.dp)
+                Text("%02d:%02d".format(left / 60, left % 60), style = MaterialTheme.typography.displaySmall)
+                Spacer(Modifier.height(24.dp))
+                if (left > 0) {
+                    ActionPill(
+                        if (state.timer.running) "Pause" else "Start",
+                        if (state.timer.running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        accent, true, vm::startOrPause
+                    )
+                    TextButton(vm::addFive) { Text("Add 5 minutes") }
+                }
+                TextButton(vm::reset) { Text("Reset") }
+            }
+        }
+    }
+}
+
+@Composable
+fun NotesScreen(state: AppState, vm: AppViewModel) {
+    Page(Module.Notes) {
+        item { Title("Sticky notes", "${state.notes.size} notes") }
+        items(state.notes, key = { it.id }) { note ->
+            StickyNoteCard(note, Modifier.fillMaxWidth()) { vm.toggleNote(note.id, it) }
+        }
+    }
+}
+
+@Composable
+fun MoreScreen(state: AppState, vm: AppViewModel) {
+    var tab by remember { mutableStateOf(0) }
+    val module = if (tab == 0) Module.Habits else Module.Money
+    val accent = module.accent
+    val spent = state.expenses.sumOf { it.paise }
+    Page(module) {
+        item { Title(if (tab == 0) "Habits" else "Money", "Small steps, visible progress") }
+        item { SegmentedPill(listOf("Habits", "Money"), tab, accent) { tab = it } }
+        if (tab == 0) {
+            item {
+                SoftCard(color = accent.tint) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Daily reading", style = MaterialTheme.typography.titleMedium)
+                            Text("${state.habitMinutes} of 15 min", style = MaterialTheme.typography.headlineMedium, color = accent.main)
+                            val remaining = 15 - state.habitMinutes
+                            if (remaining > 0) {
+                                ActionPill("Log $remaining min", Icons.Rounded.Add, accent, true) { vm.logHabit(remaining) }
+                            } else Text("Done for today")
+                        }
+                        ProgressRing(state.habitMinutes / 15f, accent, 128.dp)
+                    }
+                }
+            }
+            item { SoftCard { WeekStrip(LocalDate.now(), state.habitDays, accent) } }
+        } else {
+            item {
+                SoftCard {
+                    Text("Monthly budget", style = MaterialTheme.typography.titleMedium)
+                    Text("\u20B9%.2f of \u20B9%.2f".format(spent / 100.0, state.budgetPaise / 100.0))
+                    Spacer(Modifier.height(10.dp))
+                    ProgressBar(spent / state.budgetPaise.toFloat(), accent)
+                }
+            }
+            item {
+                val colors = listOf(Module.Planner.accent.main, Module.Habits.accent.main, Module.Money.accent.main)
+                SoftCard {
+                    DonutChart(
+                        state.expenses.mapIndexed { i, e -> e.paise.toFloat() to colors[i % colors.size] },
+                        "\u20B9${spent / 100}",
+                        Modifier.align(Alignment.CenterHorizontally)
+                    )
+                    state.expenses.forEachIndexed { i, e ->
+                        Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(12.dp).clip(CircleShape).background(colors[i % colors.size]))
+                            Text(e.category, Modifier.weight(1f).padding(start = 10.dp))
+                            Text("\u20B9%.2f".format(e.paise / 100.0))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+File 8: MainActivity.kt
+package com.taara.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.taara.app.design.TaaraTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { TaaraTheme { TaaraApp() } }
+    }
+}
+
+@Composable
+fun TaaraApp(vm: AppViewModel = viewModel()) {
+    val state by vm.state.collectAsState()
+    var tab by rememberSaveable { mutableStateOf(0) }
+    val tabs = listOf(
+        "Today" to Icons.Rounded.Home,
+        "Plan" to Icons.Rounded.CalendarMonth,
+        "Focus" to Icons.Rounded.PlayCircle,
+        "Notes" to Icons.Rounded.EditNote,
+        "More" to Icons.Rounded.GridView
+    )
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                tabs.forEachIndexed { index, (name, icon) ->
+                    NavigationBarItem(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        icon = { Icon(icon, null, Modifier.size(if (index == 2) 36.dp else 24.dp)) },
+                        label = { Text(name) }
+                    )
+                }
+            }
+        }
+    ) { inner ->
+        Box(Modifier.padding(bottom = inner.calculateBottomPadding())) {
+            when (tab) {
+                0 -> TodayScreen(state, vm, onFocus = { tab = 2 }, onMore = { tab = 4 })
+                1 -> PlanScreen(state, vm, onFocus = { tab = 2 })
+                2 -> FocusScreen(state, vm)
+                3 -> NotesScreen(state, vm)
+                else -> MoreScreen(state, vm)
+            }
+        }
+    }
+}
+Screen prompts for the next rounds
+Send one at a time, after the code above runs. Begin each with: “Keep the existing design components. Write complete files, add tests, then build.”
+1.  Data: Replace AppViewModel sample data with Room, repositories, DataStore and Hilt. Split it into one ViewModel per screen. Persist the focus timer and add empty, loading and error states.
+2.  Today: Add swipe to complete or postpone with Undo, editable countdown tickets, a customisable ToolGrid and a hero scene that changes with the time of day.
+3.  Plan: Add Grid, Week and Month views, date switching, drag and resize with 5 minute snapping, repeating items, overlap warnings and day templates.
+4.  Focus: Add a foreground service, notification actions, presets, subject and task picker, sound mixer, thought parking and session recap.
+5.  Habits: Add all habit types, schedules, partial logging, month heatmap, weekly matrix, rest passes and reminders.
+6.  Notes: Add Grid and Canvas, pinning, six colours, Markdown editor, slash commands, links, backlinks, search, version history and .md export.
+7.  Money: Add expense keypad, categories, budget editor, recurring expenses, reports and CSV export. Keep amounts as integer paise.
+8.  Intelligence: Add Rescue my day with a before and after preview, the free-time finder, honest estimates and an optional AI Planner through Firebase AI Logic with approval before saving.
+9.  Shield: Add user-selected app blocking with clear disclosure, consent and an emergency exit. Read no screen content.
+10.  Polish: Audit large fonts, TalkBack, dark theme, tablets, motion and crashes. List problems, then fix them all.
+Visual check prompt: “Here is a screenshot of the running app. Improve spacing, hierarchy, card shape, tint and header waves to reach a polished pastel planner look. Change no logic.”

@@ -1,0 +1,6 @@
+{
+  "name": "Taara",
+  "description": "A calm, offline-first study and focus companion with a daily timeline, focus timer, star constellation sky, Markdown notes, and honest insights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
