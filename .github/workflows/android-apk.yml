@@ -26,14 +26,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
 
-      - name: Install project dependencies
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci --no-audit --no-fund
-          else
-            npm install --no-audit --no-fund
-          fi
+      - name: Install project dependencies (reproducible lockfile)
+        run: npm ci --no-audit --no-fund
 
       - name: Build production web app (dist/)
         run: npm run build
