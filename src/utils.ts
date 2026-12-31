@@ -89,6 +89,7 @@ export function formatTimeDisplay(hhmm: string): string {
 }
 
 export function taskOccursOnDate(task: Task, dateStr: string): boolean {
+  if (task.repeatExceptions && task.repeatExceptions.includes(dateStr)) return false;
   if (task.date === dateStr) return true;
   if (task.date > dateStr) return false;
   if (task.repeat === 'daily') return true;
@@ -98,6 +99,9 @@ export function taskOccursOnDate(task: Task, dateStr: string): boolean {
   if (task.repeat === 'weekly') {
     const [sy, sm, sd] = task.date.split('-').map(Number);
     return dayOfWeek === new Date(sy, sm - 1, sd).getDay();
+  }
+  if (task.repeat === 'custom' && Array.isArray(task.customDays) && task.customDays.length > 0) {
+    return task.customDays.includes(dayOfWeek);
   }
   return false;
 }

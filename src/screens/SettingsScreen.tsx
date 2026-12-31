@@ -156,7 +156,7 @@ export function SettingsScreen({
 
   const handleExportAll = () => {
     downloadTextFile(
-      `taara-backup-${getTodayStr()}.json`,
+      `arthovate-study-backup-${getTodayStr()}.json`,
       JSON.stringify(data, null, 2),
       'application/json'
     );
@@ -173,7 +173,7 @@ export function SettingsScreen({
           onImportData(parsed);
           setImportFeedback('Backup restored successfully.');
         } else {
-          setImportFeedback('That file does not look like a Taara backup.');
+          setImportFeedback('That file does not look like an Arthovate Study backup.');
         }
       } catch {
         setImportFeedback('Could not read JSON file.');
@@ -191,8 +191,8 @@ export function SettingsScreen({
       )
       .join('\n---\n\n');
     downloadTextFile(
-      `taara-notes-${getTodayStr()}.md`,
-      bundle || '# Taara Notes\n\nNo notes yet.\n',
+      `arthovate-study-notes-${getTodayStr()}.md`,
+      bundle || '# Arthovate Study Notes\n\nNo notes yet.\n',
       'text/markdown;charset=utf-8'
     );
   };

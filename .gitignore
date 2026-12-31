@@ -6,3 +6,11 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Android signing secrets & local APK artifacts
+*.jks
+*.keystore
+*.p12
+*.apk
+*.aab
+android/local.properties

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Target,
   BookOpen,
@@ -15,6 +15,7 @@ import {
   Code2,
   Coffee,
   Plus,
+  ChevronLeft,
   ChevronRight,
   ArrowLeft,
   MoreVertical,
@@ -30,20 +31,38 @@ import {
   CalendarDays,
   GripVertical,
   Minus,
+  BarChart3,
+  TrendingUp,
+  TrendingDown,
+  CheckCircle2,
+  Sparkles,
+  RotateCcw,
 } from 'lucide-react';
-import type { Habit, Subject } from '../types';
+import type { Habit, HabitCategory, Subject } from '../types';
 import {
   createId,
   formatShortDate,
   formatTimeDisplay,
-  getHabitBestStreak,
-  getHabitCompletionRate,
   getHabitScheduleLabel,
-  getHabitStreak,
   getLastNDays,
   getTodayStr,
   isHabitScheduledForDate,
 } from '../utils';
+import {
+  HABIT_CATEGORIES,
+  formatReminderDaysLabel,
+  getAggregateMonthCalendar,
+  getHabitBestStreak,
+  getHabitCurrentStreak,
+  getHabitDashboardInsights,
+  getHabitOverallStats,
+  getHabitStreakUnit,
+  getHabitTotalCompletedDays,
+  getHabitWeeklyStats,
+  getMonthCalendar,
+  isHabitCompletedOnDate,
+  type CalendarDayStatus,
+} from '../habitStats';
 import { CurvedHeader, EmptyState, IconTile, PillButton, SegmentedPill, SoftCard } from './ui';
 
 export const HABIT_ICON_OPTIONS: { id: string; label: string; icon: typeof Target }[] = [
@@ -75,10 +94,15 @@ export const HABIT_COLORS = [
 ];
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const CALENDAR_HEADERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 export function getHabitIcon(iconId?: string) {
   const match = HABIT_ICON_OPTIONS.find((item) => item.id === iconId);
   return match?.icon ?? Target;
+}
+
+function accentSafeText() {
+  return 'color-mix(in srgb, var(--primary) 72%, var(--text-main))';
 }
 
 export function AnimatedHabitCheck({
@@ -137,7 +161,7 @@ export function AnimatedHabitCheck({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Compact Home Section                                                       */
+/* Compact Home Section (preserves existing Home Screen layout)               */
 /* -------------------------------------------------------------------------- */
 
 interface HabitHomeSectionProps {
@@ -172,7 +196,7 @@ export function HabitHomeSection({
   );
 
   const completedToday = useMemo(
-    () => todayHabits.filter((h) => (h.logs[todayStr] ?? 0) >= h.targetValue).length,
+    () => todayHabits.filter((h) => isHabitCompletedOnDate(h, todayStr)).length,
     [todayHabits, todayStr]
   );
 
@@ -206,7 +230,7 @@ export function HabitHomeSection({
             className="focus-ring motion-press min-h-[36px] px-3 rounded-full text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
             style={{
               backgroundColor: 'var(--primary-tint)',
-              color: 'var(--accent)',
+              color: accentSafeText(),
             }}
           >
             <Plus size={14} strokeWidth={2.5} />
@@ -224,7 +248,6 @@ export function HabitHomeSection({
         </div>
       </div>
 
-      {/* Compact animated completion indicator */}
       {totalToday > 0 && (
         <div
           className="w-full h-1.5 rounded-full overflow-hidden"
@@ -253,7 +276,7 @@ export function HabitHomeSection({
           <div className="flex items-center gap-3 min-w-0">
             <span
               className="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0"
-              style={{ backgroundColor: 'var(--primary-tint)', color: 'var(--accent)' }}
+              style={{ backgroundColor: 'var(--primary-tint)', color: accentSafeText() }}
             >
               <Target size={19} />
             </span>
@@ -281,7 +304,8 @@ export function HabitHomeSection({
           {preview.map((habit) => {
             const val = habit.logs[todayStr] ?? 0;
             const done = val >= habit.targetValue;
-            const streak = getHabitStreak(habit, todayStr);
+            const streak = getHabitCurrentStreak(habit, todayStr);
+            const streakUnit = getHabitStreakUnit(habit);
             const color = habit.color || '#7664D8';
             const Icon = getHabitIcon(habit.icon);
             return (
@@ -323,7 +347,7 @@ export function HabitHomeSection({
                           <span>·</span>
                           <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color }}>
                             <Flame size={11} />
-                            {streak}d
+                            {streak}{streakUnit}
                           </span>
                         </>
                       )}
@@ -336,7 +360,7 @@ export function HabitHomeSection({
                   color={color}
                   size="sm"
                   onClick={() => onToggleComplete(habit, todayStr)}
-                  ariaLabel={done ? `Uncheck ${habit.title}` : `Complete ${habit.title}`}
+                  ariaLabel={done ? `Undo ${habit.title}` : `Complete ${habit.title}`}
                 />
               </div>
             );
@@ -346,7 +370,7 @@ export function HabitHomeSection({
               type="button"
               onClick={onViewAll}
               className="focus-ring w-full py-2.5 text-[12px] font-semibold text-center hover:bg-[var(--surface-raised)] cursor-pointer transition-colors"
-              style={{ color: 'var(--accent)' }}
+              style={{ color: accentSafeText() }}
             >
               Show {todayHabits.length - 4} more habit{todayHabits.length - 4 === 1 ? '' : 's'}
             </button>
@@ -358,8 +382,10 @@ export function HabitHomeSection({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Full Dedicated Habit Tracker Screen                                        */
+/* Full Dedicated Habit Tracker 2.0 Screen                                    */
 /* -------------------------------------------------------------------------- */
+
+type HabitsTab = 'today' | 'calendar' | 'insights' | 'archived';
 
 interface HabitsScreenProps {
   habits: Habit[];
@@ -374,6 +400,8 @@ interface HabitsScreenProps {
   onClearAddSignal?: () => void;
   initialDetailHabitId?: string | null;
   onClearInitialDetail?: () => void;
+  notificationsEnabled?: boolean;
+  onEnableNotifications?: () => void;
 }
 
 export function HabitsScreen({
@@ -389,9 +417,14 @@ export function HabitsScreen({
   onClearAddSignal,
   initialDetailHabitId = null,
   onClearInitialDetail,
+  notificationsEnabled = false,
+  onEnableNotifications,
 }: HabitsScreenProps) {
   const todayStr = getTodayStr();
-  const [filter, setFilter] = useState<'active' | 'archived'>('active');
+  const [todayY, todayM] = todayStr.split('-').map(Number);
+
+  const [activeTab, setActiveTab] = useState<HabitsTab>('today');
+  const [categoryFilter, setCategoryFilter] = useState<'All' | HabitCategory>('All');
   const [formOpen, setFormOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [detailsHabitId, setDetailsHabitId] = useState<string | null>(null);
@@ -400,6 +433,11 @@ export function HabitsScreen({
   const [confirmArchiveHabit, setConfirmArchiveHabit] = useState<Habit | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+
+  // Month Calendar tab state (does not mutate tracking data)
+  const [calYear, setCalYear] = useState(todayY);
+  const [calMonth, setCalMonth] = useState(todayM - 1);
+  const [selectedCalDate, setSelectedCalDate] = useState<string>(todayStr);
 
   useEffect(() => {
     if (openAddSignal) {
@@ -434,33 +472,65 @@ export function HabitsScreen({
     [habits]
   );
 
-  const shownHabits = filter === 'active' ? activeHabits : archivedHabits;
-  const detailsHabit = detailsHabitId ? habits.find((h) => h.id === detailsHabitId) ?? null : null;
-  const reminderHabit = reminderHabitId ? habits.find((h) => h.id === reminderHabitId) ?? null : null;
-  const subjectMap = useMemo(() => new Map(subjects.map((s) => [s.id, s])), [subjects]);
+  const filteredActive = useMemo(
+    () =>
+      categoryFilter === 'All'
+        ? activeHabits
+        : activeHabits.filter((h) => (h.category ?? 'Other') === categoryFilter),
+    [activeHabits, categoryFilter]
+  );
 
   const todayScheduled = useMemo(
     () => activeHabits.filter((h) => isHabitScheduledForDate(h, todayStr)),
     [activeHabits, todayStr]
   );
 
-  const completedToday = useMemo(
-    () => todayScheduled.filter((h) => (h.logs[todayStr] ?? 0) >= h.targetValue).length,
+  const completedTodayAll = useMemo(
+    () => todayScheduled.filter((h) => isHabitCompletedOnDate(h, todayStr)),
     [todayScheduled, todayStr]
   );
 
-  const avgRate = useMemo(() => {
-    if (activeHabits.length === 0) return 0;
-    const sum = activeHabits.reduce((acc, h) => acc + getHabitCompletionRate(h, 30, todayStr), 0);
-    return Math.round(sum / activeHabits.length);
-  }, [activeHabits, todayStr]);
+  const remainingTodayFiltered = useMemo(
+    () =>
+      filteredActive.filter(
+        (h) => isHabitScheduledForDate(h, todayStr) && !isHabitCompletedOnDate(h, todayStr)
+      ),
+    [filteredActive, todayStr]
+  );
 
-  const topStreak = useMemo(() => {
-    if (activeHabits.length === 0) return 0;
-    return Math.max(...activeHabits.map((h) => getHabitStreak(h, todayStr)));
-  }, [activeHabits, todayStr]);
+  const completedTodayFiltered = useMemo(
+    () =>
+      filteredActive.filter(
+        (h) => isHabitScheduledForDate(h, todayStr) && isHabitCompletedOnDate(h, todayStr)
+      ),
+    [filteredActive, todayStr]
+  );
+
+  const offTodayFiltered = useMemo(
+    () => filteredActive.filter((h) => !isHabitScheduledForDate(h, todayStr)),
+    [filteredActive, todayStr]
+  );
+
+  const insights = useMemo(
+    () => getHabitDashboardInsights(habits, todayStr),
+    [habits, todayStr]
+  );
+
+  const aggregateCalendar = useMemo(
+    () => getAggregateMonthCalendar(habits, calYear, calMonth, todayStr),
+    [habits, calYear, calMonth, todayStr]
+  );
+
+  const detailsHabit = detailsHabitId ? habits.find((h) => h.id === detailsHabitId) ?? null : null;
+  const reminderHabit = reminderHabitId ? habits.find((h) => h.id === reminderHabitId) ?? null : null;
+  const subjectMap = useMemo(() => new Map(subjects.map((s) => [s.id, s])), [subjects]);
+
+  const todayPct =
+    todayScheduled.length > 0 ? Math.round((completedTodayAll.length / todayScheduled.length) * 100) : 0;
+  const remainingTodayCount = Math.max(0, todayScheduled.length - completedTodayAll.length);
 
   const toggleHabitDate = (habit: Habit, date: string) => {
+    if (date > todayStr) return; // Never log future dates
     const cur = habit.logs[date] ?? 0;
     const next = cur >= habit.targetValue ? 0 : habit.targetValue;
     onLogHabit(habit.id, date, next);
@@ -493,14 +563,276 @@ export function HabitsScreen({
     setDragId(null);
   };
 
-  const todayPct =
-    todayScheduled.length > 0 ? Math.round((completedToday / todayScheduled.length) * 100) : 0;
+  const shiftCalMonth = (delta: number) => {
+    const next = new Date(calYear, calMonth + delta, 1);
+    setCalYear(next.getFullYear());
+    setCalMonth(next.getMonth());
+  };
+
+  const renderHabitRow = (habit: Habit, allowDrag: boolean) => {
+    const val = habit.logs[todayStr] ?? 0;
+    const done = val >= habit.targetValue;
+    const pct = Math.min(100, Math.round((val / Math.max(1, habit.targetValue)) * 100));
+    const streak = getHabitCurrentStreak(habit, todayStr);
+    const best = getHabitBestStreak(habit, todayStr);
+    const streakUnit = getHabitStreakUnit(habit);
+    const color = habit.color || '#7664D8';
+    const Icon = getHabitIcon(habit.icon);
+    const subj = habit.subjectId ? subjectMap.get(habit.subjectId) : undefined;
+    const step = habit.targetType === 'minutes' ? Math.max(5, Math.round(habit.targetValue / 4)) : 1;
+    const globalIdx = activeHabits.findIndex((h) => h.id === habit.id);
+
+    return (
+      <div
+        key={habit.id}
+        draggable={allowDrag}
+        onDragStart={() => allowDrag && setDragId(habit.id)}
+        onDragOver={(e) => {
+          if (allowDrag) e.preventDefault();
+        }}
+        onDrop={() => allowDrag && handleDropOn(habit.id)}
+        className="motion-row relative rounded-[22px] p-4 border border-[var(--border)] flex flex-col gap-3"
+        style={{
+          backgroundColor: 'var(--surface)',
+          boxShadow: 'var(--shadow-card)',
+          opacity: dragId === habit.id ? 0.6 : 1,
+        }}
+      >
+        <div className="flex items-center gap-3">
+          {allowDrag && activeHabits.length > 1 && (
+            <span
+              className="hidden sm:flex text-[var(--text-secondary)]/55 cursor-grab shrink-0"
+              aria-hidden="true"
+            >
+              <GripVertical size={17} />
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setDetailsHabitId(habit.id)}
+            className="focus-ring flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
+          >
+            <span
+              className="w-11 h-11 rounded-[15px] flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)`,
+                color,
+              }}
+            >
+              <Icon size={20} strokeWidth={2.1} />
+            </span>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <span
+                  className={`text-[15px] font-bold truncate ${
+                    done && !habit.archived ? 'line-through opacity-75' : ''
+                  }`}
+                >
+                  {habit.title}
+                </span>
+                {habit.category && (
+                  <span
+                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: 'var(--surface-raised)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {habit.category}
+                  </span>
+                )}
+                {habit.reminderEnabled && habit.reminderTime && (
+                  <Bell size={13} style={{ color: accentSafeText() }} className="shrink-0" />
+                )}
+              </div>
+              <div
+                className="text-[12px] flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 tabular-nums"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <span>{getHabitScheduleLabel(habit)}</span>
+                {subj && <span>· {subj.name}</span>}
+                <span>
+                  · {streak}{streakUnit} streak (best {best}{streakUnit})
+                </span>
+              </div>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-1 shrink-0 relative">
+            {!habit.archived && (
+              <AnimatedHabitCheck
+                checked={done}
+                color={color}
+                onClick={() => toggleHabitDate(habit, todayStr)}
+                ariaLabel={done ? `Undo completion for ${habit.title}` : `Mark ${habit.title} completed`}
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => setOpenMenuId((cur) => (cur === habit.id ? null : habit.id))}
+              aria-label={`More options for ${habit.title}`}
+              className="focus-ring motion-press w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--surface-raised)] cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <MoreVertical size={17} />
+            </button>
+
+            {openMenuId === habit.id && (
+              <div
+                className="motion-modal-panel absolute right-0 top-11 w-48 rounded-[18px] p-1.5 border border-[var(--border-strong)] z-40"
+                style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-soft)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenuId(null);
+                    setDetailsHabitId(habit.id);
+                  }}
+                  className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
+                >
+                  <CalendarDays size={15} style={{ color: accentSafeText() }} />
+                  Details & calendar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenuId(null);
+                    setEditingHabit(habit);
+                    setFormOpen(true);
+                  }}
+                  className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
+                >
+                  <Pencil size={15} style={{ color: 'var(--text-secondary)' }} />
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenuId(null);
+                    setReminderHabitId(habit.id);
+                  }}
+                  className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
+                >
+                  <Bell size={15} style={{ color: 'var(--text-secondary)' }} />
+                  Reminder
+                </button>
+                {!habit.archived && globalIdx > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      moveHabit(habit.id, -1);
+                    }}
+                    className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
+                  >
+                    <ArrowUp size={15} style={{ color: 'var(--text-secondary)' }} />
+                    Move up
+                  </button>
+                )}
+                {!habit.archived && globalIdx >= 0 && globalIdx < activeHabits.length - 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      moveHabit(habit.id, 1);
+                    }}
+                    className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
+                  >
+                    <ArrowDown size={15} style={{ color: 'var(--text-secondary)' }} />
+                    Move down
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenuId(null);
+                    if (habit.archived) {
+                      onUpdateHabit(habit.id, { archived: false });
+                    } else {
+                      setConfirmArchiveHabit(habit);
+                    }
+                  }}
+                  className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
+                >
+                  {habit.archived ? (
+                    <>
+                      <ArchiveRestore size={15} style={{ color: 'var(--habits)' }} />
+                      Restore
+                    </>
+                  ) : (
+                    <>
+                      <Archive size={15} style={{ color: 'var(--money)' }} />
+                      Archive
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenuId(null);
+                    setConfirmDeleteHabit(habit);
+                  }}
+                  className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--error-soft)] cursor-pointer"
+                  style={{ color: 'var(--error)' }}
+                >
+                  <Trash2 size={15} />
+                  Delete
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Partial logging bar & stepper */}
+        {!habit.archived && (
+          <div className="flex items-center gap-3">
+            <div
+              className="flex-1 h-1.5 rounded-full overflow-hidden"
+              style={{ backgroundColor: 'var(--surface-raised)' }}
+            >
+              <div
+                className="h-full rounded-full transition-all duration-300 ease-out"
+                style={{ width: `${pct}%`, backgroundColor: color }}
+              />
+            </div>
+            <span className="text-[11px] font-semibold tabular-nums shrink-0" style={{ color: 'var(--text-secondary)' }}>
+              {val}/{habit.targetValue} {habit.unit}
+            </span>
+            {habit.targetValue > 1 && (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => stepHabitValue(habit, -step)}
+                  aria-label={`Decrease ${habit.title}`}
+                  disabled={val <= 0}
+                  className="focus-ring motion-press w-7 h-7 rounded-full border border-[var(--border)] flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                >
+                  <Minus size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepHabitValue(habit, step)}
+                  aria-label={`Add progress to ${habit.title}`}
+                  className="focus-ring motion-press w-7 h-7 rounded-full flex items-center justify-center cursor-pointer"
+                  style={{ backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)`, color }}
+                >
+                  <Plus size={12} />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <CurvedHeader
       tone="purple"
       title="Habit Tracker"
-      subtitle="Build steady routines backed by real daily completion history."
+      subtitle="Flexible schedules, real streak accuracy, calendar history, and honest insights."
       actions={
         <>
           <PillButton tone="purple" variant="outline" onClick={onBack}>
@@ -520,341 +852,541 @@ export function HabitsScreen({
         </>
       }
     >
-      {/* Summary Strip */}
-      <div className="grid grid-cols-3 gap-3">
-        <SoftCard className="p-4 space-y-1">
-          <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Today
+      {/* Dashboard Overview Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <SoftCard className="p-4 space-y-1.5">
+          <div className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+            Today&apos;s progress
           </div>
-          <div className="font-display text-2xl font-bold tabular-nums">
-            {completedToday}/{todayScheduled.length}
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-display text-2xl font-bold tabular-nums">
+              {completedTodayAll.length}/{todayScheduled.length}
+            </span>
+            <span className="text-xs font-bold tabular-nums" style={{ color: accentSafeText() }}>
+              {todayPct}%
+            </span>
           </div>
           <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--surface-raised)' }}>
             <div
               className="h-full rounded-full transition-all duration-500 ease-out"
               style={{
                 width: `${todayPct}%`,
-                backgroundColor: 'var(--primary)',
+                background: 'linear-gradient(90deg, var(--primary) 0%, var(--accent) 100%)',
               }}
             />
           </div>
+          <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+            {remainingTodayCount} remaining
+          </div>
         </SoftCard>
 
-        <SoftCard className="p-4 space-y-1">
-          <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Best active streak
+        <SoftCard className="p-4 space-y-1.5">
+          <div className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+            Top active streak
           </div>
           <div className="font-display text-2xl font-bold tabular-nums flex items-center gap-1.5">
             <Flame size={19} style={{ color: 'var(--accent)' }} />
-            {topStreak}d
+            {insights.highestStreakHabit
+              ? `${insights.highestStreakHabit.streak}${insights.highestStreakHabit.unit}`
+              : '0d'}
           </div>
-          <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-            Consecutive days
+          <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+            {insights.highestStreakHabit ? insights.highestStreakHabit.habit.title : 'No active streak yet'}
           </div>
         </SoftCard>
 
-        <SoftCard className="p-4 space-y-1">
-          <div className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-            30-day rate
+        <SoftCard className="p-4 space-y-1.5">
+          <div className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+            Weekly consistency
           </div>
-          <div className="font-display text-2xl font-bold tabular-nums" style={{ color: 'var(--accent)' }}>
-            {avgRate}%
+          <div className="font-display text-2xl font-bold tabular-nums" style={{ color: accentSafeText() }}>
+            {insights.weeklyConsistencyPct}%
+          </div>
+          <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+            {insights.weeklyDeltaPct !== null
+              ? `${insights.weeklyDeltaPct >= 0 ? '+' : ''}${insights.weeklyDeltaPct}% vs last week`
+              : 'Last 7 scheduled days'}
+          </div>
+        </SoftCard>
+
+        <SoftCard className="p-4 space-y-1.5">
+          <div className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+            Completed days
+          </div>
+          <div className="font-display text-2xl font-bold tabular-nums">
+            {insights.totalCompletedHabitDays}
           </div>
           <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-            From saved logs
+            All active habits
           </div>
         </SoftCard>
       </div>
 
-      {/* Filter */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <SegmentedPill
-          tone="purple"
-          value={filter}
-          onChange={(v) => {
-            setFilter(v);
-            setOpenMenuId(null);
-          }}
-          options={[
-            { id: 'active', label: `Active (${activeHabits.length})` },
-            { id: 'archived', label: `Archived (${archivedHabits.length})` },
-          ]}
-        />
-        {filter === 'active' && activeHabits.length > 1 && (
-          <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-            Drag handle or use menu to reorder
-          </span>
-        )}
-      </div>
+      {/* Main Segmented Tabs */}
+      <SegmentedPill
+        tone="purple"
+        value={activeTab}
+        onChange={(v) => {
+          setActiveTab(v);
+          setOpenMenuId(null);
+        }}
+        className="w-full sm:w-auto"
+        options={[
+          { id: 'today', label: `Today (${activeHabits.length})`, icon: Target },
+          { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+          { id: 'insights', label: 'Insights', icon: BarChart3 },
+          { id: 'archived', label: `Archived (${archivedHabits.length})`, icon: Archive },
+        ]}
+      />
 
-      {/* List */}
-      {shownHabits.length === 0 ? (
-        <EmptyState
-          tone="purple"
-          icon={filter === 'active' ? Target : Archive}
-          title={filter === 'active' ? 'No habits yet' : 'No archived habits'}
-          description={
-            filter === 'active'
-              ? 'Create a daily, weekday, custom-day, or weekly-frequency habit to track streaks and real progress.'
-              : 'Habits you archive are kept safely here along with their complete historical logs.'
-          }
-          actionLabel={filter === 'active' ? 'Add Habit' : undefined}
-          onAction={
-            filter === 'active'
-              ? () => {
+      {/* TAB 1: TODAY & ACTIVE HABITS */}
+      {activeTab === 'today' && (
+        <div className="space-y-4">
+          {activeHabits.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {(['All', ...HABIT_CATEGORIES] as const).map((cat) => {
+                const active = categoryFilter === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat)}
+                    className="focus-ring motion-press shrink-0 min-h-[32px] px-3 rounded-full text-[11px] font-semibold border cursor-pointer"
+                    style={{
+                      backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
+                      borderColor: active ? 'var(--primary)' : 'var(--border)',
+                      color: active ? 'var(--on-primary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {filteredActive.length === 0 ? (
+            <EmptyState
+              tone="purple"
+              icon={Target}
+              title={activeHabits.length === 0 ? 'No habits yet' : `No ${categoryFilter} habits`}
+              description={
+                activeHabits.length === 0
+                  ? 'Create a daily, weekday, custom-day, or weekly-frequency habit to track real streaks and progress.'
+                  : 'Try another category filter or create a new habit in this category.'
+              }
+              actionLabel={activeHabits.length === 0 ? 'Add Habit' : 'Show all'}
+              onAction={() => {
+                if (activeHabits.length === 0) {
                   setEditingHabit(null);
                   setFormOpen(true);
+                } else {
+                  setCategoryFilter('All');
                 }
-              : undefined
-          }
-        />
-      ) : (
-        <div className="space-y-3">
-          {shownHabits.map((habit, index) => {
-            const val = habit.logs[todayStr] ?? 0;
-            const done = val >= habit.targetValue;
-            const pct = Math.min(100, Math.round((val / Math.max(1, habit.targetValue)) * 100));
-            const streak = getHabitStreak(habit, todayStr);
-            const best = getHabitBestStreak(habit, todayStr);
-            const color = habit.color || '#7664D8';
-            const Icon = getHabitIcon(habit.icon);
-            const subj = habit.subjectId ? subjectMap.get(habit.subjectId) : undefined;
-            const step = habit.targetType === 'minutes' ? Math.max(5, Math.round(habit.targetValue / 4)) : 1;
-
-            return (
-              <div
-                key={habit.id}
-                draggable={filter === 'active'}
-                onDragStart={() => setDragId(habit.id)}
-                onDragOver={(e) => {
-                  if (filter === 'active') e.preventDefault();
-                }}
-                onDrop={() => handleDropOn(habit.id)}
-                className="motion-row relative rounded-[22px] p-4 border border-[var(--border)] flex flex-col gap-3"
-                style={{
-                  backgroundColor: 'var(--surface)',
-                  boxShadow: 'var(--shadow-card)',
-                  opacity: dragId === habit.id ? 0.6 : 1,
-                }}
-              >
-                <div className="flex items-center gap-3">
-                  {filter === 'active' && activeHabits.length > 1 && (
-                    <span
-                      className="hidden sm:flex text-[var(--text-secondary)]/55 cursor-grab shrink-0"
-                      aria-hidden="true"
-                    >
-                      <GripVertical size={17} />
+              }}
+            />
+          ) : (
+            <div className="space-y-5">
+              {/* Remaining Scheduled Today */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <h3 className="text-xs font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-secondary)' }}>
+                    Remaining today ({remainingTodayFiltered.length})
+                  </h3>
+                  {categoryFilter === 'All' && activeHabits.length > 1 && (
+                    <span className="text-[11px] hidden sm:inline" style={{ color: 'var(--text-secondary)' }}>
+                      Drag handle to reorder
                     </span>
                   )}
-
-                  <button
-                    type="button"
-                    onClick={() => setDetailsHabitId(habit.id)}
-                    className="focus-ring flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
-                  >
-                    <span
-                      className="w-11 h-11 rounded-[15px] flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)`,
-                        color,
-                      }}
-                    >
-                      <Icon size={20} strokeWidth={2.1} />
-                    </span>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`text-[15px] font-bold truncate ${
-                            done && !habit.archived ? 'line-through opacity-75' : ''
-                          }`}
-                        >
-                          {habit.title}
-                        </span>
-                        {habit.reminderEnabled && habit.reminderTime && (
-                          <Bell size={13} style={{ color: 'var(--accent)' }} className="shrink-0" />
-                        )}
-                      </div>
-                      <div
-                        className="text-[12px] flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 tabular-nums"
-                        style={{ color: 'var(--text-secondary)' }}
-                      >
-                        <span>{getHabitScheduleLabel(habit)}</span>
-                        {subj && <span>· {subj.name}</span>}
-                        <span>
-                          · {streak}d streak (best {best}d)
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-
-                  <div className="flex items-center gap-1 shrink-0 relative">
-                    {!habit.archived && (
-                      <AnimatedHabitCheck
-                        checked={done}
-                        color={color}
-                        onClick={() => toggleHabitDate(habit, todayStr)}
-                        ariaLabel={done ? `Uncheck ${habit.title}` : `Complete ${habit.title}`}
-                      />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setOpenMenuId((cur) => (cur === habit.id ? null : habit.id))}
-                      aria-label={`More options for ${habit.title}`}
-                      className="focus-ring motion-press w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--surface-raised)] cursor-pointer"
-                      style={{ color: 'var(--text-secondary)' }}
-                    >
-                      <MoreVertical size={17} />
-                    </button>
-
-                    {openMenuId === habit.id && (
-                      <div
-                        className="motion-modal-panel absolute right-0 top-11 w-48 rounded-[18px] p-1.5 border border-[var(--border-strong)] z-40"
-                        style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-soft)' }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            setDetailsHabitId(habit.id);
-                          }}
-                          className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
-                        >
-                          <CalendarDays size={15} style={{ color: 'var(--accent)' }} />
-                          Details & history
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            setEditingHabit(habit);
-                            setFormOpen(true);
-                          }}
-                          className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
-                        >
-                          <Pencil size={15} style={{ color: 'var(--text-secondary)' }} />
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            setReminderHabitId(habit.id);
-                          }}
-                          className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
-                        >
-                          <Bell size={15} style={{ color: 'var(--text-secondary)' }} />
-                          Reminder
-                        </button>
-                        {!habit.archived && index > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              moveHabit(habit.id, -1);
-                            }}
-                            className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
-                          >
-                            <ArrowUp size={15} style={{ color: 'var(--text-secondary)' }} />
-                            Move up
-                          </button>
-                        )}
-                        {!habit.archived && index < shownHabits.length - 1 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              moveHabit(habit.id, 1);
-                            }}
-                            className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
-                          >
-                            <ArrowDown size={15} style={{ color: 'var(--text-secondary)' }} />
-                            Move down
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            if (habit.archived) {
-                              onUpdateHabit(habit.id, { archived: false });
-                            } else {
-                              setConfirmArchiveHabit(habit);
-                            }
-                          }}
-                          className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
-                        >
-                          {habit.archived ? (
-                            <>
-                              <ArchiveRestore size={15} style={{ color: 'var(--habits)' }} />
-                              Restore
-                            </>
-                          ) : (
-                            <>
-                              <Archive size={15} style={{ color: 'var(--money)' }} />
-                              Archive
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            setConfirmDeleteHabit(habit);
-                          }}
-                          className="focus-ring w-full min-h-[38px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--error-soft)] cursor-pointer"
-                          style={{ color: 'var(--error)' }}
-                        >
-                          <Trash2 size={15} />
-                          Delete
-                        </button>
-                      </div>
-                    )}
-                  </div>
                 </div>
-
-                {/* Partial logging progress bar & stepper */}
-                {!habit.archived && (
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="flex-1 h-1.5 rounded-full overflow-hidden"
-                      style={{ backgroundColor: 'var(--surface-raised)' }}
-                    >
-                      <div
-                        className="h-full rounded-full transition-all duration-300 ease-out"
-                        style={{ width: `${pct}%`, backgroundColor: color }}
-                      />
-                    </div>
-                    <span className="text-[11px] font-semibold tabular-nums shrink-0" style={{ color: 'var(--text-secondary)' }}>
-                      {val}/{habit.targetValue} {habit.unit}
-                    </span>
-                    {habit.targetValue > 1 && (
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => stepHabitValue(habit, -step)}
-                          aria-label={`Decrease ${habit.title}`}
-                          disabled={val <= 0}
-                          className="focus-ring motion-press w-7 h-7 rounded-full border border-[var(--border)] flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                        >
-                          <Minus size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => stepHabitValue(habit, step)}
-                          aria-label={`Add progress to ${habit.title}`}
-                          className="focus-ring motion-press w-7 h-7 rounded-full flex items-center justify-center cursor-pointer"
-                          style={{ backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)`, color }}
-                        >
-                          <Plus size={12} />
-                        </button>
-                      </div>
-                    )}
+                {remainingTodayFiltered.length === 0 ? (
+                  <div
+                    className="rounded-[20px] p-4 border border-[var(--border)] flex items-center gap-3"
+                    style={{ backgroundColor: 'var(--surface)' }}
+                  >
+                    <CheckCircle2 size={20} style={{ color: 'var(--habits)' }} className="shrink-0" />
+                    <p className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      {todayScheduled.length > 0
+                        ? 'All scheduled habits for today are completed.'
+                        : 'Nothing remaining for today.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {remainingTodayFiltered.map((h) => renderHabitRow(h, categoryFilter === 'All'))}
                   </div>
                 )}
               </div>
-            );
-          })}
+
+              {/* Completed Today */}
+              {completedTodayFiltered.length > 0 && (
+                <div className="space-y-2.5">
+                  <h3 className="text-xs font-bold uppercase tracking-[0.06em] px-1" style={{ color: 'var(--habits)' }}>
+                    Completed today ({completedTodayFiltered.length})
+                  </h3>
+                  <div className="space-y-2.5">
+                    {completedTodayFiltered.map((h) => renderHabitRow(h, categoryFilter === 'All'))}
+                  </div>
+                </div>
+              )}
+
+              {/* Off Today (unscheduled active habits) */}
+              {offTodayFiltered.length > 0 && (
+                <div className="space-y-2.5">
+                  <h3 className="text-xs font-bold uppercase tracking-[0.06em] px-1" style={{ color: 'var(--text-secondary)' }}>
+                    Not scheduled today ({offTodayFiltered.length})
+                  </h3>
+                  <div className="space-y-2.5">
+                    {offTodayFiltered.map((h) => renderHabitRow(h, categoryFilter === 'All'))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: MONTH CALENDAR */}
+      {activeTab === 'calendar' && (
+        <div className="space-y-4">
+          {activeHabits.length === 0 ? (
+            <EmptyState
+              tone="purple"
+              icon={CalendarDays}
+              title="No habit history yet"
+              description="Add a habit to start tracking daily completions across your monthly calendar."
+              actionLabel="Add Habit"
+              onAction={() => {
+                setEditingHabit(null);
+                setFormOpen(true);
+              }}
+            />
+          ) : (
+            <SoftCard className="p-4 sm:p-5 space-y-4 border border-[var(--border)]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-lg font-bold">{aggregateCalendar.label}</h3>
+                  <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                    {aggregateCalendar.totalCompleted}/{aggregateCalendar.totalScheduled} scheduled completed ·{' '}
+                    <span className="font-semibold" style={{ color: accentSafeText() }}>
+                      {aggregateCalendar.rate}%
+                    </span>
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => shiftCalMonth(-1)}
+                    aria-label="Previous month"
+                    className="focus-ring motion-press w-9 h-9 rounded-full border border-[var(--border)] flex items-center justify-center hover:bg-[var(--surface-raised)] cursor-pointer"
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCalYear(todayY);
+                      setCalMonth(todayM - 1);
+                      setSelectedCalDate(todayStr);
+                    }}
+                    className="focus-ring motion-press min-h-[34px] px-3 rounded-full border border-[var(--border)] text-xs font-semibold hover:bg-[var(--surface-raised)] cursor-pointer"
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shiftCalMonth(1)}
+                    aria-label="Next month"
+                    className="focus-ring motion-press w-9 h-9 rounded-full border border-[var(--border)] flex items-center justify-center hover:bg-[var(--surface-raised)] cursor-pointer"
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold" style={{ color: 'var(--text-secondary)' }}>
+                {CALENDAR_HEADERS.map((h, i) => (
+                  <div key={`${h}-${i}`} className="py-1">
+                    {h}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5">
+                {aggregateCalendar.cells.map((cell) => {
+                  const selected = cell.dateStr === selectedCalDate && cell.inCurrentMonth;
+                  const bg = !cell.inCurrentMonth
+                    ? 'transparent'
+                    : cell.status === 'all_done'
+                      ? 'var(--habits)'
+                      : cell.status === 'partial'
+                        ? 'var(--primary-tint)'
+                        : cell.status === 'missed'
+                          ? 'var(--error-soft)'
+                          : cell.status === 'future_scheduled'
+                            ? 'var(--surface-raised)'
+                            : 'var(--bg)';
+                  const fg = !cell.inCurrentMonth
+                    ? 'var(--border-strong)'
+                    : cell.status === 'all_done'
+                      ? '#FFFFFF'
+                      : cell.status === 'partial'
+                        ? accentSafeText()
+                        : cell.status === 'missed'
+                          ? 'var(--error)'
+                          : 'var(--text-secondary)';
+                  return (
+                    <button
+                      key={cell.dateStr}
+                      type="button"
+                      disabled={!cell.inCurrentMonth}
+                      onClick={() => setSelectedCalDate(cell.dateStr)}
+                      aria-label={`${cell.dateStr}: ${cell.completedCount} of ${cell.scheduledCount} completed`}
+                      className="focus-ring motion-press h-12 rounded-[14px] flex flex-col items-center justify-center border text-xs font-bold tabular-nums cursor-pointer disabled:cursor-default"
+                      style={{
+                        backgroundColor: bg,
+                        color: fg,
+                        borderColor: selected
+                          ? 'var(--accent)'
+                          : cell.isToday
+                            ? 'var(--primary)'
+                            : 'var(--border)',
+                        opacity: cell.inCurrentMonth ? 1 : 0.35,
+                      }}
+                    >
+                      <span>{cell.dayNum}</span>
+                      {cell.inCurrentMonth && cell.scheduledCount > 0 && (
+                        <span className="text-[9px] font-semibold opacity-90 leading-none mt-0.5">
+                          {cell.isFuture ? `${cell.scheduledCount} plan` : `${cell.completedCount}/${cell.scheduledCount}`}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Legend */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] pt-1" style={{ color: 'var(--text-secondary)' }}>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: 'var(--habits)' }} /> Completed
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: 'var(--primary-tint)', border: '1px solid var(--primary)' }} /> Partial
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: 'var(--error-soft)' }} /> Missed
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: 'var(--surface-raised)' }} /> Future scheduled
+                </span>
+              </div>
+
+              {/* Selected Day Habit Checklist */}
+              <div className="pt-3 border-t border-[var(--border)] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-secondary)' }}>
+                    {formatShortDate(selectedCalDate)}
+                    {selectedCalDate === todayStr ? ' · Today' : selectedCalDate > todayStr ? ' · Upcoming' : ''}
+                  </h4>
+                  {selectedCalDate > todayStr && (
+                    <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                      Future dates cannot be checked early
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  {activeHabits.map((habit) => {
+                    const scheduled = isHabitScheduledForDate(habit, selectedCalDate);
+                    const done = isHabitCompletedOnDate(habit, selectedCalDate);
+                    const isFuture = selectedCalDate > todayStr;
+                    const color = habit.color || '#7664D8';
+                    return (
+                      <div
+                        key={habit.id}
+                        className="rounded-[16px] px-3.5 py-2.5 border border-[var(--border)] flex items-center justify-between gap-3"
+                        style={{ backgroundColor: 'var(--bg)' }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setDetailsHabitId(habit.id)}
+                          className="focus-ring flex-1 min-w-0 text-left cursor-pointer"
+                        >
+                          <div className="text-sm font-semibold truncate">{habit.title}</div>
+                          <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                            {scheduled ? getHabitScheduleLabel(habit) : 'Off day (unscheduled)'}
+                          </div>
+                        </button>
+                        {!isFuture ? (
+                          <AnimatedHabitCheck
+                            checked={done}
+                            color={color}
+                            size="sm"
+                            onClick={() => toggleHabitDate(habit, selectedCalDate)}
+                            ariaLabel={`${done ? 'Undo' : 'Complete'} ${habit.title} on ${selectedCalDate}`}
+                          />
+                        ) : (
+                          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full" style={{ backgroundColor: 'var(--surface-raised)', color: 'var(--text-secondary)' }}>
+                            {scheduled ? 'Scheduled' : 'Off'}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </SoftCard>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: FACTUAL INSIGHTS */}
+      {activeTab === 'insights' && (
+        <div className="space-y-4">
+          {activeHabits.length === 0 || insights.totalCompletedHabitDays === 0 ? (
+            <EmptyState
+              tone="purple"
+              icon={Sparkles}
+              title="Not enough history yet"
+              description="Complete habits over a few days to unlock factual consistency trends, strongest weekday patterns, and top streak highlights."
+            />
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <SoftCard className="p-4 border border-[var(--border)] space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: 'var(--text-secondary)' }}>
+                    Most consistent habit
+                  </div>
+                  {insights.mostConsistentHabit ? (
+                    <>
+                      <div className="text-[16px] font-bold truncate">{insights.mostConsistentHabit.habit.title}</div>
+                      <div className="text-xs tabular-nums" style={{ color: accentSafeText() }}>
+                        {insights.mostConsistentHabit.rate}% across {insights.mostConsistentHabit.scheduled} scheduled days
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      Needs at least 3 scheduled days logged to compare honestly.
+                    </div>
+                  )}
+                </SoftCard>
+
+                <SoftCard className="p-4 border border-[var(--border)] space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: 'var(--text-secondary)' }}>
+                    Weekly trend
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-display text-xl font-bold tabular-nums">{insights.weeklyConsistencyPct}%</span>
+                    {insights.weeklyDeltaPct !== null && (
+                      <span
+                        className="inline-flex items-center gap-1 text-xs font-bold tabular-nums"
+                        style={{ color: insights.weeklyDeltaPct >= 0 ? 'var(--habits)' : 'var(--error)' }}
+                      >
+                        {insights.weeklyDeltaPct >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
+                        {insights.weeklyDeltaPct >= 0 ? '+' : ''}
+                        {insights.weeklyDeltaPct}%
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    {insights.previousWeekConsistencyPct !== null
+                      ? `Compared with ${insights.previousWeekConsistencyPct}% the previous 7 days.`
+                      : 'Keep logging next week to unlock week-over-week comparison.'}
+                  </div>
+                </SoftCard>
+
+                <SoftCard className="p-4 border border-[var(--border)] space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: 'var(--text-secondary)' }}>
+                    Strongest day pattern
+                  </div>
+                  {insights.bestDayOfWeek ? (
+                    <>
+                      <div className="text-[16px] font-bold">{insights.bestDayOfWeek.dayName}</div>
+                      <div className="text-xs tabular-nums" style={{ color: 'var(--habits)' }}>
+                        {insights.bestDayOfWeek.rate}% completed ({insights.bestDayOfWeek.sampleCount} scheduled)
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      Needs at least 2 logged weeks on a weekday to show a real pattern.
+                    </div>
+                  )}
+                </SoftCard>
+
+                <SoftCard className="p-4 border border-[var(--border)] space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: 'var(--text-secondary)' }}>
+                    Most completed days
+                  </div>
+                  {insights.mostCompletedHabit ? (
+                    <>
+                      <div className="text-[16px] font-bold truncate">{insights.mostCompletedHabit.habit.title}</div>
+                      <div className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                        {insights.mostCompletedHabit.totalDays} total completed days recorded
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>No completions logged yet.</div>
+                  )}
+                </SoftCard>
+              </div>
+
+              <SoftCard className="p-4 sm:p-5 border border-[var(--border)] space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-secondary)' }}>
+                  Completion breakdown by habit
+                </h3>
+                <div className="space-y-3">
+                  {activeHabits.map((habit) => {
+                    const overall = getHabitOverallStats(habit, todayStr);
+                    const weekly = getHabitWeeklyStats(habit, todayStr);
+                    const streak = getHabitCurrentStreak(habit, todayStr);
+                    const unit = getHabitStreakUnit(habit);
+                    const color = habit.color || '#7664D8';
+                    return (
+                      <button
+                        key={habit.id}
+                        type="button"
+                        onClick={() => setDetailsHabitId(habit.id)}
+                        className="focus-ring w-full text-left space-y-1.5 cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-sm">
+                          <span className="font-semibold truncate">{habit.title}</span>
+                          <span className="text-xs font-bold tabular-nums shrink-0" style={{ color }}>
+                            {overall.rate}% overall
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--surface-raised)' }}>
+                          <div
+                            className="h-full rounded-full transition-all duration-500 ease-out"
+                            style={{ width: `${overall.rate}%`, backgroundColor: color }}
+                          />
+                        </div>
+                        <div className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                          {weekly.rate}% this week · {overall.completed}/{overall.scheduled} overall · {streak}{unit} streak
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </SoftCard>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: ARCHIVED */}
+      {activeTab === 'archived' && (
+        <div className="space-y-3">
+          {archivedHabits.length === 0 ? (
+            <EmptyState
+              tone="purple"
+              icon={Archive}
+              title="No archived habits"
+              description="Habits you archive leave your daily checklist while preserving every completed day and streak record safely."
+            />
+          ) : (
+            archivedHabits.map((habit) => renderHabitRow(habit, false))
+          )}
         </div>
       )}
 
@@ -870,7 +1402,8 @@ export function HabitsScreen({
           }}
           onSave={(saved) => {
             if (editingHabit) {
-              onUpdateHabit(editingHabit.id, saved);
+              // Preserve existing tracking logs explicitly when editing
+              onUpdateHabit(editingHabit.id, { ...saved, logs: editingHabit.logs });
             } else {
               onAddHabit(saved);
             }
@@ -912,11 +1445,14 @@ export function HabitsScreen({
       {reminderHabit && (
         <HabitReminderModal
           habit={reminderHabit}
+          notificationsEnabled={notificationsEnabled}
+          onEnableNotifications={onEnableNotifications}
           onClose={() => setReminderHabitId(null)}
-          onSave={(enabled, time) => {
+          onSave={(enabled, time, days) => {
             onUpdateHabit(reminderHabit.id, {
               reminderEnabled: enabled,
-              reminderTime: time || undefined,
+              reminderTime: enabled ? time || undefined : undefined,
+              reminderDays: enabled && days && days.length > 0 ? days : undefined,
             });
             setReminderHabitId(null);
           }}
@@ -954,7 +1490,7 @@ export function HabitsScreen({
 }
 
 /* -------------------------------------------------------------------------- */
-/* 1 & 2. Add Habit Popup / Edit Habit Bottom Sheet                           */
+/* Add / Edit Habit Form Modal                                                */
 /* -------------------------------------------------------------------------- */
 
 interface HabitFormModalProps {
@@ -975,6 +1511,7 @@ export function HabitFormModal({
   const isEdit = Boolean(habit);
   const [title, setTitle] = useState(habit?.title ?? '');
   const [description, setDescription] = useState(habit?.description ?? '');
+  const [category, setCategory] = useState<HabitCategory>(habit?.category ?? 'Study');
   const [icon, setIcon] = useState(habit?.icon ?? 'target');
   const [color, setColor] = useState(habit?.color ?? HABIT_COLORS[0]);
   const [scheduleType, setScheduleType] = useState<'daily' | 'weekdays' | 'custom' | 'weekly'>(() => {
@@ -993,6 +1530,7 @@ export function HabitFormModal({
   const [subjectId, setSubjectId] = useState(habit?.subjectId ?? subjects[0]?.id ?? '');
   const [reminderEnabled, setReminderEnabled] = useState(Boolean(habit?.reminderEnabled));
   const [reminderTime, setReminderTime] = useState(habit?.reminderTime ?? '08:30');
+  const [reminderDays, setReminderDays] = useState<number[]>(habit?.reminderDays ?? []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1004,6 +1542,10 @@ export function HabitFormModal({
 
   const toggleDay = (d: number) => {
     setCustomDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort()));
+  };
+
+  const toggleReminderDay = (d: number) => {
+    setReminderDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort()));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -1027,6 +1569,7 @@ export function HabitFormModal({
       id: habit?.id ?? createId('hab'),
       title: cleanTitle,
       description: description.trim() || undefined,
+      category,
       icon,
       color,
       schedule,
@@ -1038,6 +1581,7 @@ export function HabitFormModal({
       subjectId: subjectId || undefined,
       reminderEnabled,
       reminderTime: reminderEnabled ? reminderTime : undefined,
+      reminderDays: reminderEnabled && reminderDays.length > 0 ? reminderDays : undefined,
       archived: habit?.archived ?? false,
       order: habit?.order ?? nextOrder,
       createdAt: habit?.createdAt ?? Date.now(),
@@ -1104,6 +1648,33 @@ export function HabitFormModal({
             />
           </div>
 
+          {/* Category */}
+          <div>
+            <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+              Category
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {HABIT_CATEGORIES.map((cat) => {
+                const active = category === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategory(cat)}
+                    className="focus-ring motion-press min-h-[32px] px-3 rounded-full text-xs font-semibold border cursor-pointer"
+                    style={{
+                      backgroundColor: active ? 'var(--primary-tint)' : 'var(--bg)',
+                      borderColor: active ? 'var(--primary)' : 'var(--border)',
+                      color: active ? accentSafeText() : 'var(--text-secondary)',
+                    }}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Icon picker */}
           <div>
             <div className="text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>
@@ -1137,7 +1708,7 @@ export function HabitFormModal({
           {/* Color picker */}
           <div>
             <div className="text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>
-              Color
+              Accent color
             </div>
             <div className="flex flex-wrap gap-2.5">
               {HABIT_COLORS.map((swatch) => {
@@ -1161,8 +1732,15 @@ export function HabitFormModal({
 
           {/* Schedule */}
           <div className="space-y-2">
-            <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-              Schedule
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                Schedule
+              </span>
+              {isEdit && (
+                <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                  Editing preserves history
+                </span>
+              )}
             </div>
             <div className="grid grid-cols-4 gap-1.5">
               {(
@@ -1181,7 +1759,7 @@ export function HabitFormModal({
                   style={{
                     backgroundColor: scheduleType === opt.id ? 'var(--primary-tint)' : 'var(--bg)',
                     borderColor: scheduleType === opt.id ? 'var(--primary)' : 'var(--border)',
-                    color: scheduleType === opt.id ? 'var(--accent)' : 'var(--text-secondary)',
+                    color: scheduleType === opt.id ? accentSafeText() : 'var(--text-secondary)',
                   }}
                 >
                   {opt.label}
@@ -1275,13 +1853,14 @@ export function HabitFormModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Subject
+                Subject link
               </label>
               <select
                 value={subjectId}
                 onChange={(e) => setSubjectId(e.target.value)}
                 className={inputClass}
               >
+                <option value="">None</option>
                 {subjects.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -1291,7 +1870,7 @@ export function HabitFormModal({
             </div>
             <div>
               <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Preferred reminder
+                Optional reminder
               </label>
               <div className="flex items-center gap-2">
                 <input
@@ -1312,6 +1891,43 @@ export function HabitFormModal({
             </div>
           </div>
 
+          {reminderEnabled && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                <span>Reminder days (leave empty to match schedule)</span>
+                {reminderDays.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setReminderDays([])}
+                    className="underline cursor-pointer"
+                  >
+                    Match schedule
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-7 gap-1.5">
+                {WEEKDAY_LABELS.map((lbl, idx) => {
+                  const active = reminderDays.includes(idx);
+                  return (
+                    <button
+                      key={`rem-${lbl}`}
+                      type="button"
+                      onClick={() => toggleReminderDay(idx)}
+                      className="focus-ring motion-press min-h-[32px] rounded-[10px] text-[10px] font-semibold border cursor-pointer"
+                      style={{
+                        backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
+                        borderColor: active ? 'var(--primary)' : 'var(--border)',
+                        color: active ? 'var(--on-primary)' : 'var(--text-secondary)',
+                      }}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="flex justify-end gap-2.5 pt-2 safe-pb">
             <PillButton tone="purple" variant="outline" onClick={onClose}>
               Cancel
@@ -1327,7 +1943,7 @@ export function HabitFormModal({
 }
 
 /* -------------------------------------------------------------------------- */
-/* 3. Habit Details Sheet                                                     */
+/* Habit Details Sheet (with navigable monthly calendar & real stats)         */
 /* -------------------------------------------------------------------------- */
 
 function HabitDetailsModal({
@@ -1350,20 +1966,31 @@ function HabitDetailsModal({
   onRequestDelete: () => void;
 }) {
   const todayStr = getTodayStr();
-  const last28 = useMemo(() => getLastNDays(28, todayStr), [todayStr]);
+  const [todayY, todayM] = todayStr.split('-').map(Number);
+  const [calYear, setCalYear] = useState(todayY);
+  const [calMonth, setCalMonth] = useState(todayM - 1);
+
   const color = habit.color || '#7664D8';
   const Icon = getHabitIcon(habit.icon);
-  const currentStreak = getHabitStreak(habit, todayStr);
+  const currentStreak = getHabitCurrentStreak(habit, todayStr);
   const bestStreak = getHabitBestStreak(habit, todayStr);
-  const completionRate = getHabitCompletionRate(habit, 30, todayStr);
+  const streakUnit = getHabitStreakUnit(habit);
+  const totalDays = getHabitTotalCompletedDays(habit, todayStr);
+  const weeklyStats = getHabitWeeklyStats(habit, todayStr);
+  const overallStats = getHabitOverallStats(habit, todayStr);
+  const monthCal = useMemo(
+    () => getMonthCalendar(habit, calYear, calMonth, todayStr),
+    [habit, calYear, calMonth, todayStr]
+  );
+  const last7 = useMemo(() => getLastNDays(7, todayStr), [todayStr]);
 
   const recentActivity = useMemo(
     () =>
       Object.entries(habit.logs)
-        .filter(([, val]) => val > 0)
+        .filter(([date, val]) => date <= todayStr && val > 0)
         .sort((a, b) => b[0].localeCompare(a[0]))
-        .slice(0, 8),
-    [habit.logs]
+        .slice(0, 10),
+    [habit.logs, todayStr]
   );
 
   useEffect(() => {
@@ -1373,6 +2000,37 @@ function HabitDetailsModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  const shiftMonth = (delta: number) => {
+    const next = new Date(calYear, calMonth + delta, 1);
+    setCalYear(next.getFullYear());
+    setCalMonth(next.getMonth());
+  };
+
+  const cellStyle = (status: CalendarDayStatus, inMonth: boolean, isToday: boolean) => {
+    if (!inMonth) {
+      return { backgroundColor: 'transparent', borderColor: 'transparent', color: 'var(--border-strong)' };
+    }
+    switch (status) {
+      case 'completed':
+      case 'today_done':
+        return { backgroundColor: color, borderColor: isToday ? 'var(--text-main)' : color, color: '#FFFFFF' };
+      case 'partial':
+        return {
+          backgroundColor: `color-mix(in srgb, ${color} 22%, transparent)`,
+          borderColor: color,
+          color,
+        };
+      case 'missed':
+        return { backgroundColor: 'var(--error-soft)', borderColor: 'transparent', color: 'var(--error)' };
+      case 'today_pending':
+        return { backgroundColor: 'var(--primary-tint)', borderColor: 'var(--accent)', color: accentSafeText() };
+      case 'future_scheduled':
+        return { backgroundColor: 'var(--surface-raised)', borderColor: 'var(--border)', color: 'var(--text-secondary)' };
+      default:
+        return { backgroundColor: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--text-secondary)' };
+    }
+  };
 
   return (
     <div
@@ -1387,6 +2045,7 @@ function HabitDetailsModal({
         style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-soft)' }}
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span
@@ -1401,6 +2060,7 @@ function HabitDetailsModal({
             <div className="min-w-0">
               <h2 className="font-display text-lg font-bold truncate">{habit.title}</h2>
               <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
+                {habit.category ? `${habit.category} · ` : ''}
                 {getHabitScheduleLabel(habit)}
                 {subject ? ` · ${subject.name}` : ''}
                 {habit.archived ? ' · Archived' : ''}
@@ -1423,75 +2083,155 @@ function HabitDetailsModal({
           </p>
         )}
 
-        {/* Real Stats */}
-        <div className="grid grid-cols-3 gap-2.5">
+        {/* Real Stats Grid */}
+        <div className="grid grid-cols-3 gap-2">
           <div className="p-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] text-center">
             <div className="font-display text-xl font-bold tabular-nums" style={{ color }}>
-              {currentStreak}d
+              {currentStreak}{streakUnit}
             </div>
             <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
               Current
             </div>
           </div>
           <div className="p-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] text-center">
-            <div className="font-display text-xl font-bold tabular-nums">{bestStreak}d</div>
+            <div className="font-display text-xl font-bold tabular-nums">
+              {bestStreak}{streakUnit}
+            </div>
             <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
               Best streak
             </div>
           </div>
           <div className="p-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] text-center">
-            <div className="font-display text-xl font-bold tabular-nums">{completionRate}%</div>
+            <div className="font-display text-xl font-bold tabular-nums">{totalDays}</div>
             <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-              30-day rate
+              Total days
             </div>
           </div>
         </div>
 
-        {/* Calendar History (interactive correction) */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-              Calendar history (28 days)
-            </h3>
-            <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-              Tap day to adjust
-            </span>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="p-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span style={{ color: 'var(--text-secondary)' }}>Weekly performance</span>
+              <span className="font-bold tabular-nums" style={{ color }}>{weeklyStats.rate}%</span>
+            </div>
+            <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--surface-raised)' }}>
+              <div className="h-full rounded-full" style={{ width: `${weeklyStats.rate}%`, backgroundColor: color }} />
+            </div>
+            <div className="text-[10px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+              {weeklyStats.completed}/{weeklyStats.scheduled} scheduled
+            </div>
           </div>
+          <div className="p-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span style={{ color: 'var(--text-secondary)' }}>Overall progress</span>
+              <span className="font-bold tabular-nums" style={{ color: accentSafeText() }}>{overallStats.rate}%</span>
+            </div>
+            <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--surface-raised)' }}>
+              <div className="h-full rounded-full" style={{ width: `${overallStats.rate}%`, backgroundColor: 'var(--primary)' }} />
+            </div>
+            <div className="text-[10px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+              {overallStats.completed}/{overallStats.scheduled} total
+            </div>
+          </div>
+        </div>
+
+        {/* Last 7 Days Strip */}
+        <div className="grid grid-cols-7 gap-1.5">
+          {last7.map((dStr) => {
+            const done = isHabitCompletedOnDate(habit, dStr);
+            const [y, m, d] = dStr.split('-').map(Number);
+            const dayLbl = WEEKDAY_LABELS[new Date(y, m - 1, d).getDay()].slice(0, 1);
+            return (
+              <button
+                key={dStr}
+                type="button"
+                onClick={() => onToggleDate(dStr)}
+                className="focus-ring motion-press py-2 rounded-[12px] flex flex-col items-center gap-1 border text-[10px] font-bold tabular-nums cursor-pointer"
+                style={{
+                  backgroundColor: done ? color : 'var(--bg)',
+                  borderColor: dStr === todayStr ? 'var(--accent)' : 'var(--border)',
+                  color: done ? '#FFFFFF' : 'var(--text-secondary)',
+                }}
+              >
+                <span>{dayLbl}</span>
+                <span className="text-[11px]">{d}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Navigable Monthly Calendar */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+                {monthCal.label}
+              </h3>
+              <p className="text-[11px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                {monthCal.completedCount}/{monthCal.scheduledCount} done ({monthCal.rate}%)
+                {monthCal.missedCount > 0 ? ` · ${monthCal.missedCount} missed` : ''}
+              </p>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => shiftMonth(-1)}
+                aria-label="Previous month"
+                className="focus-ring motion-press w-8 h-8 rounded-full border border-[var(--border)] flex items-center justify-center hover:bg-[var(--surface-raised)] cursor-pointer"
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => shiftMonth(1)}
+                aria-label="Next month"
+                className="focus-ring motion-press w-8 h-8 rounded-full border border-[var(--border)] flex items-center justify-center hover:bg-[var(--surface-raised)] cursor-pointer"
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold" style={{ color: 'var(--text-secondary)' }}>
+            {CALENDAR_HEADERS.map((lbl, idx) => (
+              <div key={`d-${lbl}-${idx}`}>{lbl}</div>
+            ))}
+          </div>
+
           <div className="grid grid-cols-7 gap-1.5">
-            {last28.map((dStr) => {
-              const val = habit.logs[dStr] ?? 0;
-              const done = val >= habit.targetValue;
-              const partial = val > 0 && !done;
-              const [, , dayNum] = dStr.split('-').map(Number);
+            {monthCal.cells.map((cell) => {
+              const st = cellStyle(cell.status, cell.inCurrentMonth, cell.isToday);
+              const disabled = !cell.inCurrentMonth || cell.isFuture;
               return (
                 <button
-                  key={dStr}
+                  key={cell.dateStr}
                   type="button"
-                  onClick={() => onToggleDate(dStr)}
-                  title={`${dStr}: ${val}/${habit.targetValue} ${habit.unit}`}
-                  className="focus-ring motion-press h-10 rounded-[12px] text-xs font-bold tabular-nums border cursor-pointer"
+                  disabled={disabled}
+                  onClick={() => onToggleDate(cell.dateStr)}
+                  title={`${cell.dateStr}: ${cell.value}/${habit.targetValue} ${habit.unit}`}
+                  aria-label={`${cell.dateStr}, ${cell.status.replace('_', ' ')}`}
+                  className="focus-ring motion-press h-9 rounded-[10px] text-[11px] font-bold tabular-nums border cursor-pointer disabled:cursor-default"
                   style={{
-                    backgroundColor: done
-                      ? color
-                      : partial
-                        ? `color-mix(in srgb, ${color} 22%, transparent)`
-                        : 'var(--bg)',
-                    borderColor: dStr === todayStr ? 'var(--accent)' : 'var(--border)',
-                    color: done ? '#FFFFFF' : partial ? color : 'var(--text-secondary)',
+                    ...st,
+                    opacity: cell.inCurrentMonth ? 1 : 0.3,
                   }}
                 >
-                  {dayNum}
+                  {cell.dayNum}
                 </button>
               );
             })}
           </div>
+          <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            Tap any past or current day to mark completed or undo. Future dates are locked.
+          </p>
         </div>
 
         {/* Reminder Config Row */}
         <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-[var(--border)] bg-[var(--bg)]">
           <div className="flex items-center gap-2.5 min-w-0">
             {habit.reminderEnabled ? (
-              <Bell size={16} style={{ color: 'var(--accent)' }} />
+              <Bell size={16} style={{ color: accentSafeText() }} />
             ) : (
               <BellOff size={16} style={{ color: 'var(--text-secondary)' }} />
             )}
@@ -1499,7 +2239,7 @@ function HabitDetailsModal({
               <div className="text-xs font-semibold">Reminder</div>
               <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
                 {habit.reminderEnabled && habit.reminderTime
-                  ? `Daily at ${formatTimeDisplay(habit.reminderTime)}`
+                  ? `${formatReminderDaysLabel(habit)} at ${formatTimeDisplay(habit.reminderTime)}`
                   : 'Off'}
               </div>
             </div>
@@ -1516,20 +2256,32 @@ function HabitDetailsModal({
         {/* Recent Activity */}
         <div className="space-y-2">
           <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
-            Recent activity
+            Completion history
           </h3>
           {recentActivity.length === 0 ? (
             <p className="text-xs py-2" style={{ color: 'var(--text-secondary)' }}>
-              No completions logged yet. Complete today or tap a calendar day above.
+              No completions logged yet. Complete today or tap a past calendar day above.
             </p>
           ) : (
             <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--bg)] px-3">
               {recentActivity.map(([date, val]) => (
-                <div key={date} className="py-2 flex items-center justify-between text-xs tabular-nums">
+                <div key={date} className="py-2 flex items-center justify-between gap-2 text-xs tabular-nums">
                   <span className="font-medium">{formatShortDate(date)}</span>
-                  <span style={{ color: val >= habit.targetValue ? color : 'var(--text-secondary)' }} className="font-semibold">
-                    {val}/{habit.targetValue} {habit.unit}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span style={{ color: val >= habit.targetValue ? color : 'var(--text-secondary)' }} className="font-semibold">
+                      {val}/{habit.targetValue} {habit.unit}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onToggleDate(date)}
+                      title="Undo entry"
+                      aria-label={`Undo completion on ${date}`}
+                      className="focus-ring w-6 h-6 rounded-full flex items-center justify-center hover:bg-[var(--surface-raised)] cursor-pointer"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      <RotateCcw size={12} />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1568,20 +2320,28 @@ function HabitDetailsModal({
 }
 
 /* -------------------------------------------------------------------------- */
-/* 4. Reminder Configuration Sheet                                            */
+/* Reminder Configuration Sheet                                               */
 /* -------------------------------------------------------------------------- */
 
 function HabitReminderModal({
   habit,
+  notificationsEnabled,
+  onEnableNotifications,
   onClose,
   onSave,
 }: {
   habit: Habit;
+  notificationsEnabled: boolean;
+  onEnableNotifications?: () => void;
   onClose: () => void;
-  onSave: (enabled: boolean, time: string) => void;
+  onSave: (enabled: boolean, time: string, days?: number[]) => void;
 }) {
   const [enabled, setEnabled] = useState(Boolean(habit.reminderEnabled));
   const [time, setTime] = useState(habit.reminderTime ?? '08:30');
+  const [days, setDays] = useState<number[]>(habit.reminderDays ?? []);
+  const [permStatus, setPermStatus] = useState<string>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1590,6 +2350,23 @@ function HabitReminderModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  const toggleDay = (d: number) => {
+    setDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort()));
+  };
+
+  const requestBrowserPermission = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const res = await Notification.requestPermission();
+      setPermStatus(res);
+      if (res === 'granted') {
+        onEnableNotifications?.();
+      }
+    } catch {
+      // ignore blocked permission prompt
+    }
+  };
 
   return (
     <div
@@ -1620,7 +2397,7 @@ function HabitReminderModal({
         </div>
 
         <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-          Set a gentle in-app reminder for <strong>{habit.title}</strong>. Browser notifications also trigger when enabled in Settings.
+          Uses Arthovate&apos;s existing reminder checker for <strong>{habit.title}</strong> with duplicate prevention.
         </p>
 
         <label className="flex items-center justify-between p-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] cursor-pointer">
@@ -1646,11 +2423,70 @@ function HabitReminderModal({
           />
         </div>
 
+        {enabled && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+              <span>Days ({days.length === 0 ? 'matches habit schedule' : 'custom'})</span>
+              {days.length > 0 && (
+                <button type="button" onClick={() => setDays([])} className="underline cursor-pointer">
+                  Reset
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {WEEKDAY_LABELS.map((lbl, idx) => {
+                const active = days.includes(idx);
+                return (
+                  <button
+                    key={lbl}
+                    type="button"
+                    onClick={() => toggleDay(idx)}
+                    className="focus-ring motion-press min-h-[34px] rounded-[10px] text-[10px] font-semibold border cursor-pointer"
+                    style={{
+                      backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
+                      borderColor: active ? 'var(--primary)' : 'var(--border)',
+                      color: active ? 'var(--on-primary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {lbl}
+                  </button>
+                );
+              })}
+            </div>
+
+            {permStatus === 'default' && (
+              <button
+                type="button"
+                onClick={requestBrowserPermission}
+                className="focus-ring motion-press w-full min-h-[36px] rounded-[12px] text-xs font-semibold border border-[var(--border-strong)] hover:bg-[var(--surface-raised)] cursor-pointer mt-1"
+                style={{ color: accentSafeText() }}
+              >
+                Allow browser notifications (optional)
+              </button>
+            )}
+            {permStatus === 'granted' && !notificationsEnabled && onEnableNotifications && (
+              <button
+                type="button"
+                onClick={onEnableNotifications}
+                className="focus-ring motion-press w-full min-h-[36px] rounded-[12px] text-xs font-semibold border border-[var(--border-strong)] hover:bg-[var(--surface-raised)] cursor-pointer mt-1"
+                style={{ color: accentSafeText() }}
+              >
+                Turn on notifications in Settings
+              </button>
+            )}
+            {permStatus === 'denied' && (
+              <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                Browser notifications are blocked — in-app reminders still appear while Arthovate is open.
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="flex justify-end gap-2 pt-1 safe-pb">
           <PillButton tone="purple" variant="outline" onClick={onClose}>
             Cancel
           </PillButton>
-          <PillButton tone="purple" onClick={() => onSave(enabled, time)}>
+          <PillButton tone="purple" onClick={() => onSave(enabled, time, days)}>
             Save
           </PillButton>
         </div>
@@ -1660,7 +2496,7 @@ function HabitReminderModal({
 }
 
 /* -------------------------------------------------------------------------- */
-/* 5 & 6. Compact Delete / Archive Confirmation Dialog                        */
+/* Compact Delete / Archive Confirmation Dialog                               */
 /* -------------------------------------------------------------------------- */
 
 function HabitConfirmDialog({

@@ -8,7 +8,23 @@ export type FocusEngineMode = 'dial' | 'pomodoro' | 'stopwatch' | 'custom';
 
 export type FocusPhase = 'focus' | 'shortBreak' | 'longBreak';
 
-export type RepeatRule = 'none' | 'daily' | 'weekdays' | 'weekly';
+export type RepeatRule = 'none' | 'daily' | 'weekdays' | 'weekly' | 'custom';
+
+export type PlannerCategory =
+  | 'Study'
+  | 'Revision'
+  | 'Classes'
+  | 'Break'
+  | 'Personal'
+  | 'Exercise'
+  | 'Other';
+
+export type PlanActivityStatus =
+  | 'planned'
+  | 'started'
+  | 'completed'
+  | 'skipped'
+  | 'rescheduled';
 
 export interface Subject {
   id: string;
@@ -32,15 +48,37 @@ export interface Task {
   plannedMinutes?: number;
   priority: 1 | 2 | 3;
   repeat: RepeatRule;
+  customDays?: number[]; // 0=Sun..6=Sat when repeat === 'custom'
+  repeatExceptions?: string[]; // YYYY-MM-DD occurrences skipped/split out
   done: boolean;
+  planStatus?: PlanActivityStatus;
+  statusByDate?: Record<string, PlanActivityStatus>; // preserves per-day history for recurring tasks
   tag?: string;
+  category?: PlannerCategory;
+  description?: string;
+  topic?: string;
+  notes?: string;
   subjectId?: string;
+  reminderTime?: string; // HH:MM (24h)
+  reminderEnabled?: boolean;
+  rescheduledFrom?: string; // YYYY-MM-DD or HH:MM origin label
 }
+
+export type HabitCategory =
+  | 'Study'
+  | 'Reading'
+  | 'Revision'
+  | 'Health'
+  | 'Personal Growth'
+  | 'Productivity'
+  | 'Daily Routine'
+  | 'Other';
 
 export interface Habit {
   id: string;
   title: string;
   description?: string;
+  category?: HabitCategory;
   icon?: string;
   color?: string;
   schedule: 'daily' | 'weekdays' | number[];
@@ -51,6 +89,7 @@ export interface Habit {
   unit: string;
   subjectId?: string;
   reminderTime?: string; // HH:MM (24h)
+  reminderDays?: number[]; // Optional 0=Sun..6=Sat; defaults to habit schedule when omitted
   reminderEnabled?: boolean;
   archived?: boolean;
   order?: number;
@@ -58,17 +97,33 @@ export interface Habit {
   logs: Record<string, number>;
 }
 
+export type ReminderRepeat = 'none' | 'daily' | 'weekdays' | 'custom';
+export type ReminderPriority = 'low' | 'normal' | 'high';
+export type ReminderStatus = 'active' | 'completed' | 'dismissed';
+
 export interface Reminder {
   id: string;
   title: string;
+  description?: string;
+  date?: string; // YYYY-MM-DD (used for one-time reminders)
   time: string; // HH:MM (24h)
-  repeat: 'none' | 'daily' | 'weekdays';
+  repeat: ReminderRepeat;
+  days?: number[]; // 0=Sun..6=Sat when repeat === 'custom'
+  priority?: ReminderPriority;
+  status?: ReminderStatus;
+  completedAt?: number | null;
   enabled: boolean;
   subjectId?: string;
+  linkedTaskId?: string;
+  linkedHabitId?: string;
   focusMinutes?: number;
   snoozedUntil?: number | null; // epoch ms when snoozed
+  snoozeCount?: number;
   lastTriggeredDate?: string; // YYYY-MM-DD
+  createdAt?: number;
 }
+
+export type FocusSessionStatus = 'completed' | 'ended_early' | 'interrupted';
 
 export interface FocusSession {
   id: string;
@@ -76,11 +131,16 @@ export interface FocusSession {
   startedAt: number;
   endedAt: number;
   durationMinutes: number;
+  durationSeconds?: number;
   tag: string;
   subjectId?: string;
+  topic?: string;
+  notes?: string;
   taskId?: string | null;
   goal?: string;
   mode?: string;
+  status?: FocusSessionStatus;
+  pausedCount?: number;
   completed: boolean;
 }
 
@@ -97,6 +157,10 @@ export interface Note {
   content: string;
   tags: string[];
   subjectId?: string;
+  chapter?: string;
+  topic?: string;
+  templateId?: string;
+  linkedNoteIds?: string[];
   folder?: string;
   color?: NoteColor;
   pinned: boolean;
@@ -131,12 +195,12 @@ export interface Settings {
   focusCyclesCompleted: number;
 }
 
-/** Wall-clock timer state persisted so focus countdown and stopwatch stay accurate after closing the tab. */
+/** Wall-clock timer state persisted so focus countdown and stopwatch stay accurate across reloads/backgrounding. */
 export interface FocusTimerState {
   mode: FocusEngineMode;
   phase: FocusPhase;
   cycle: number; // 1..roundsBeforeLongBreak
-  minutes: number; // 5..120 (or custom duration)
+  minutes: number; // 1..180
   focusLength: number; // remembered focus length while on break
   endAt: number | null; // epoch ms when countdown is running
   pausedLeft: number; // remaining ms when countdown is paused
@@ -145,6 +209,37 @@ export interface FocusTimerState {
   onBreak: boolean;
   taskId: string | null;
   taskTitle: string;
+  subjectId?: string | null;
+  topic?: string;
+  sessionNote?: string;
+  // Timestamp-authoritative active focus tracking (excludes all paused time)
+  sessionId?: string | null;
+  sessionStartedAt?: number | null; // real start timestamp of the current active session
+  activeAccumulatedMs?: number; // accumulated active focus ms before current running segment
+  lastResumedAt?: number | null; // epoch ms when current running segment began (or resumed)
+  pausedCount?: number;
+  pendingCompletion?: PendingFocusCompletion | null;
+}
+
+export interface PendingFocusCompletion {
+  id: string;
+  date: string; // YYYY-MM-DD
+  startedAt: number;
+  endedAt: number;
+  activeDurationMs: number;
+  mode: FocusEngineMode;
+  phase: FocusPhase;
+  subjectId?: string | null;
+  taskId: string | null;
+  taskTitle: string;
+  topic?: string;
+  notes?: string;
+  tag: string;
+  pausedCount: number;
+  status: FocusSessionStatus;
+  completedNaturally: boolean;
+  recovered: boolean; // true when a countdown expired while closed/backgrounded
+  cycleAtStart: number;
 }
 
 export interface RevisionHistoryEntry {

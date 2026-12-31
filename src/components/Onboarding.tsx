@@ -40,7 +40,7 @@ export function Onboarding({ initialGoal, initialDailyTarget, onComplete }: Onbo
         setNotifNote('Notifications enabled for session endings.');
       } else {
         setNotifChoice(false);
-        setNotifNote('No problem — Taara works fully without notifications.');
+        setNotifNote('No problem — Arthovate Study works fully without notifications.');
       }
     } catch {
       setNotifNote('Could not request permission right now. You can enable it later in Settings.');
@@ -62,7 +62,7 @@ export function Onboarding({ initialGoal, initialDailyTarget, onComplete }: Onbo
         <div className="flex items-center justify-between gap-4 mb-8">
           <div className="flex items-center gap-2.5">
             <TaaraMark size={26} />
-            <span className="font-display font-semibold text-lg tracking-tight">Taara</span>
+            <span className="font-display font-semibold text-lg tracking-tight">Arthovate Study</span>
           </div>
           <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums">
             Step {step + 1} of 3
@@ -88,7 +88,7 @@ export function Onboarding({ initialGoal, initialDailyTarget, onComplete }: Onbo
               A calm space for your study days
             </h1>
             <p className="text-[15px] text-[var(--text-secondary)] mb-6">
-              Everything stays offline on this device. No account, ads, or tracking. What brings you to Taara?
+              Everything stays offline on this device. No account, ads, or tracking. What brings you to Arthovate Study?
             </p>
             <div className="space-y-3">
               {GOALS.map((item) => {
@@ -194,7 +194,7 @@ export function Onboarding({ initialGoal, initialDailyTarget, onComplete }: Onbo
               Optional permissions
             </h1>
             <p className="text-[15px] text-[var(--text-secondary)] mb-6">
-              You can skip any of these and still use Taara completely. We only ask when a feature needs it.
+              You can skip any of these and still use Arthovate Study completely. We only ask when a feature needs it.
             </p>
 
             <div className="space-y-4">
@@ -206,7 +206,7 @@ export function Onboarding({ initialGoal, initialDailyTarget, onComplete }: Onbo
                   <div className="flex-1 min-w-0">
                     <div className="font-medium text-[15px]">Session notifications</div>
                     <p className="text-[13px] text-[var(--text-secondary)] mt-0.5 leading-relaxed">
-                      Lets Taara gently alert you when a focus block or break finishes while you are in another tab.
+                      Lets Arthovate Study gently alert you when a focus block or break finishes while you are in another tab.
                     </p>
                     <div className="mt-3 flex items-center gap-3 flex-wrap">
                       <button
@@ -268,7 +268,7 @@ export function Onboarding({ initialGoal, initialDailyTarget, onComplete }: Onbo
               onClick={finish}
               className="btn-primary focus-ring min-h-[48px] px-6 inline-flex items-center gap-2 text-sm whitespace-nowrap shrink-0"
             >
-              Start using Taara
+              Start using Arthovate Study
               <ArrowRight size={16} />
             </button>
           )}

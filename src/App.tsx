@@ -41,6 +41,7 @@ import type {
   RoutineActivity,
   RoutineImageDesign,
   RoutineStatus,
+  PlanActivityStatus,
 } from './types';
 import { clearAppData, createEmptyAppData, loadAppData, saveAppData } from './storage';
 import { playCompletionChime, triggerHaptic } from './audio';
@@ -56,7 +57,32 @@ import { Onboarding } from './components/Onboarding';
 import { QuickAddSheet, type QuickAddTab } from './components/QuickAddSheet';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { RemindersModal } from './components/RemindersModal';
+import { SessionCompletionModal } from './components/SessionCompletionModal';
 import { HabitsScreen } from './components/HabitTracker';
+import { isHabitReminderDue } from './habitStats';
+import { getTaskStatusOnDate, isPlannerReminderDue } from './plannerEngine';
+import {
+  applySnooze,
+  getNextScheduledDelayMs,
+  getReminderPriority,
+  isReminderDueNow,
+  markReminderTriggered,
+} from './reminderEngine';
+import {
+  buildPendingCompletion,
+  computeActiveFocusMs,
+  computeElapsedMs,
+  computeLeftMs,
+  detectBackwardClockJump,
+  getNextPomodoroPhase,
+  isTimerIdle,
+  isTimerRunning,
+  pauseTimer,
+  pendingToFocusSession,
+  resetTimerToIdle,
+  startOrResumeTimer,
+  upsertUniqueSession,
+} from './focusEngine';
 import { TodayScreen } from './screens/TodayScreen';
 import { PlanScreen } from './screens/PlanScreen';
 import { FocusScreen } from './screens/FocusScreen';
@@ -82,22 +108,6 @@ const RAIL_NAV: { id: Exclude<NavTab, 'settings'>; label: string; icon: typeof T
   { id: 'progress', label: 'Progress', icon: BarChart3, shortcut: '5' },
 ];
 
-function computeLeftMs(timer: FocusTimerState, now: number): number {
-  const total = timer.minutes * 60_000;
-  if (timer.endAt !== null) {
-    return Math.max(0, Math.min(total, timer.endAt - now));
-  }
-  if (timer.pausedLeft > 0) {
-    return Math.max(0, Math.min(total, timer.pausedLeft));
-  }
-  return total;
-}
-
-function computeElapsedMs(timer: FocusTimerState, now: number): number {
-  const runningPart = timer.startedAt !== null ? Math.max(0, now - timer.startedAt) : 0;
-  return timer.elapsedPausedMs + runningPart;
-}
-
 function isTypingTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
   const tag = el.tagName.toLowerCase();
@@ -108,7 +118,15 @@ export default function App() {
   const [data, setData] = useState<AppData>(() => loadAppData());
   const [activeTab, setActiveTab] = useState<NavTab>('today');
   const [tickNow, setTickNow] = useState<number>(() => Date.now());
-  const [celebrateCount, setCelebrateCount] = useState(0);
+  const [clockWarning, setClockWarning] = useState(false);
+  const [savedSessionSummary, setSavedSessionSummary] = useState<{
+    durationMs: number;
+    subjectName: string;
+    isLongBreakNext: boolean;
+    nextBreakMinutes: number;
+    isPomodoro: boolean;
+    completedNaturally: boolean;
+  } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [dueReminder, setDueReminder] = useState<Reminder | null>(null);
@@ -131,6 +149,7 @@ export default function App() {
   const firedHabitRemindersRef = useRef<Set<string>>(new Set());
   const firedRevisionRemindersRef = useRef<Set<string>>(new Set());
   const firedRoutineRemindersRef = useRef<Set<string>>(new Set());
+  const firedPlannerRemindersRef = useRef<Set<string>>(new Set());
 
   const [undoEntry, setUndoEntry] = useState<UndoEntry | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -221,131 +240,163 @@ export default function App() {
     [data.settings.notificationsEnabled]
   );
 
-  // Records real focused minutes >= 1 and advances Pomodoro cycle or resets cleanly to idle.
+  // Completes break silently or opens the completion/recovery modal for focus sessions without fabricating records.
   const finishFocusSession = useCallback(
-    (completedNaturally: boolean) => {
+    (completedNaturally: boolean, recovered = false) => {
       const prev = dataRef.current;
       const t = prev.focusTimer;
       const now = Date.now();
-      const isSw = t.mode === 'stopwatch';
-      const total = t.minutes * 60_000;
-      const spentMs = isSw ? computeElapsedMs(t, now) : total - computeLeftMs(t, now);
-      const spentMinutes = Math.floor(spentMs / 60_000);
 
-      let newSession: FocusSession | null = null;
-      if (!t.onBreak && spentMinutes >= 1) {
-        const linkedTask = t.taskId ? prev.tasks.find((tk) => tk.id === t.taskId) : undefined;
-        newSession = {
-          id: generateId(),
-          date: getTodayStr(),
-          startedAt: now - spentMinutes * 60_000,
-          endedAt: now,
-          durationMinutes: spentMinutes,
-          tag: linkedTask?.tag ?? 'Study',
-          subjectId: linkedTask?.subjectId,
-          taskId: t.taskId,
-          goal: t.taskTitle.trim() || 'Focus',
-          mode: t.mode,
-          completed: completedNaturally || isSw,
-        };
-      }
-
-      setData((current) => {
-        const ct = current.focusTimer;
-        const rounds = Math.max(2, current.settings.roundsBeforeLongBreak);
-        const shouldAutoPomoBreak = ct.mode === 'pomodoro' && !ct.onBreak && completedNaturally;
-        const isLongBreak = shouldAutoPomoBreak && ct.cycle >= rounds;
-        const nextBreakMinutes = isLongBreak
-          ? current.settings.longBreakMinutes
-          : current.settings.shortBreakMinutes;
-
-        return {
-          ...current,
-          settings: {
-            ...current.settings,
-            focusCyclesCompleted:
-              newSession && !ct.onBreak
-                ? current.settings.focusCyclesCompleted + 1
-                : current.settings.focusCyclesCompleted,
-          },
-          sessions: newSession ? [...current.sessions, newSession] : current.sessions,
-          focusTimer: shouldAutoPomoBreak
-            ? {
-                ...ct,
-                onBreak: true,
-                phase: isLongBreak ? 'longBreak' : 'shortBreak',
-                focusLength: current.settings.pomodoroMinutes,
-                minutes: nextBreakMinutes,
-                endAt: null,
-                pausedLeft: 0,
-                startedAt: null,
-                elapsedPausedMs: 0,
-              }
-            : {
-                ...ct,
-                endAt: null,
-                pausedLeft: 0,
-                startedAt: null,
-                elapsedPausedMs: 0,
-                onBreak: false,
-                phase: 'focus',
-                cycle: ct.mode === 'pomodoro' && ct.onBreak ? (ct.cycle >= rounds ? 1 : ct.cycle + 1) : ct.cycle,
-                minutes:
-                  ct.mode === 'pomodoro'
-                    ? current.settings.pomodoroMinutes
-                    : ct.onBreak
-                      ? ct.focusLength
-                      : ct.minutes,
-              },
-        };
-      });
-
-      if (completedNaturally) {
-        triggerHaptic([35, 50, 70], prev.settings.hapticsEnabled);
-        playCompletionChime(prev.settings.soundEnabled);
-        if (!t.onBreak) {
-          setCelebrateCount((c) => c + 1);
-          showToast(
-            spentMinutes >= 1 ? `Logged ${spentMinutes} min focus session` : 'Focus complete'
-          );
-          sendNotification(
-            'Arthovate Study — Focus complete',
-            spentMinutes >= 1 ? `Logged ${spentMinutes} focused minutes.` : 'Session complete.'
-          );
-        } else {
+      // Break finished or skipped: advance cycle cleanly back to focus idle
+      if (t.onBreak) {
+        setData((current) => {
+          const ct = current.focusTimer;
+          const nextInfo =
+            ct.mode === 'pomodoro'
+              ? getNextPomodoroPhase(ct.phase, ct.cycle, current.settings)
+              : null;
+          return {
+            ...current,
+            focusTimer: {
+              ...resetTimerToIdle(
+                ct,
+                nextInfo ? nextInfo.nextMinutes : ct.focusLength || current.settings.pomodoroMinutes
+              ),
+              onBreak: false,
+              phase: 'focus',
+              cycle: nextInfo ? nextInfo.nextCycle : ct.cycle,
+            },
+          };
+        });
+        if (completedNaturally) {
+          triggerHaptic([30, 45], prev.settings.hapticsEnabled);
+          playCompletionChime(prev.settings.soundEnabled);
           showToast('Break finished — ready when you are');
           sendNotification('Arthovate Study — Break finished', 'Ready whenever you are.');
         }
-      } else if (newSession) {
+        return;
+      }
+
+      // Guard against duplicate pending completion prompts
+      if (t.pendingCompletion) return;
+
+      const activeMs =
+        recovered && t.mode !== 'stopwatch' && t.endAt !== null
+          ? computeActiveFocusMs(t, t.endAt)
+          : computeActiveFocusMs(t, now);
+
+      if (activeMs < 60_000 && !recovered) {
+        setData((current) => ({
+          ...current,
+          focusTimer: resetTimerToIdle(current.focusTimer),
+        }));
+        showToast('Session under 1 minute was not logged');
+        return;
+      }
+
+      const linkedTask = t.taskId ? prev.tasks.find((tk) => tk.id === t.taskId) : undefined;
+      const pending = buildPendingCompletion(t, now, {
+        completedNaturally,
+        recovered,
+        tag: linkedTask?.tag ?? 'Study',
+      });
+
+      setSavedSessionSummary(null);
+      setData((current) => ({
+        ...current,
+        focusTimer: {
+          ...resetTimerToIdle(current.focusTimer),
+          pendingCompletion: pending,
+        },
+      }));
+
+      if (completedNaturally && !recovered) {
+        triggerHaptic([35, 50, 70], prev.settings.hapticsEnabled);
         playCompletionChime(prev.settings.soundEnabled);
-        showToast(`Saved ${spentMinutes} min session`);
+        sendNotification(
+          'Arthovate Study — Focus complete',
+          'Review and save your session when ready.'
+        );
+      } else if (recovered) {
+        showToast('Recovered session awaiting review');
       }
     },
     [sendNotification, showToast]
   );
 
-  // Wall-clock tick loop while timer or stopwatch is running
+  // Detect expired countdown immediately on app launch / restart (mark recovered, never auto-fabricate)
   useEffect(() => {
-    if (data.focusTimer.endAt === null && data.focusTimer.startedAt === null) return;
-    const check = () => {
+    const t = dataRef.current.focusTimer;
+    if (t.endAt !== null && Date.now() >= t.endAt && !t.pendingCompletion) {
+      finishFocusSession(true, !t.onBreak);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Wall-clock tick loop + visibility/foreground/pageshow listeners for reliable background/lock recovery
+  useEffect(() => {
+    const check = (fromResume = false) => {
       const now = Date.now();
       setTickNow(now);
-      const endAt = dataRef.current.focusTimer.endAt;
-      if (endAt !== null && now >= endAt && !finishingRef.current) {
+      const t = dataRef.current.focusTimer;
+      setClockWarning(detectBackwardClockJump(t, now));
+
+      if (t.endAt !== null && now >= t.endAt && !finishingRef.current && !t.pendingCompletion) {
         finishingRef.current = true;
-        finishFocusSession(true);
+        // If overdue by > 20s when returning from background/lock, treat as recovered for honest confirmation
+        const overdueMs = now - t.endAt;
+        const isRecovered = !t.onBreak && (fromResume || overdueMs > 20_000);
+        finishFocusSession(true, isRecovered);
         window.setTimeout(() => {
           finishingRef.current = false;
         }, 300);
       }
     };
-    check();
-    const id = window.setInterval(check, 200);
-    return () => window.clearInterval(id);
-  }, [data.focusTimer.endAt, data.focusTimer.startedAt, finishFocusSession]);
 
-  // Live due-reminder checker (checks every 15 seconds while app is open)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') check(true);
+    };
+    const onResume = () => check(true);
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onResume);
+    window.addEventListener('focus', onResume);
+
+    const running = isTimerRunning(data.focusTimer);
+    let intervalId: number | null = null;
+    if (running) {
+      check(false);
+      intervalId = window.setInterval(() => check(false), 250);
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onResume);
+      window.removeEventListener('focus', onResume);
+      if (intervalId !== null) window.clearInterval(intervalId);
+    };
+  }, [data.focusTimer.endAt, data.focusTimer.startedAt, data.focusTimer.mode, finishFocusSession]);
+
+  // Live due-reminder checker (one-shot timeout for next custom reminder + visibility/focus re-evaluation + 15s safety fallback)
   useEffect(() => {
+    let nextTimeoutId: number | null = null;
+
+    const scheduleNextCustomReminder = () => {
+      if (nextTimeoutId !== null) {
+        window.clearTimeout(nextTimeoutId);
+        nextTimeoutId = null;
+      }
+      const next = getNextScheduledDelayMs(
+        dataRef.current.reminders,
+        Date.now(),
+        dataRef.current.habits
+      );
+      if (!next) return;
+      nextTimeoutId = window.setTimeout(() => {
+        checkReminders();
+      }, next.delayMs + 50);
+    };
+
     const checkReminders = () => {
       const now = Date.now();
       const dt = new Date(now);
@@ -354,32 +405,31 @@ export default function App() {
       const dow = dt.getDay();
       const list = dataRef.current.reminders;
 
-      const hit = list.find((r) => {
-        if (!r.enabled) return false;
-        if (r.snoozedUntil && now >= r.snoozedUntil) return true;
-        if (r.lastTriggeredDate === today) return false;
-        if (r.repeat === 'weekdays' && (dow === 0 || dow === 6)) return false;
-        return r.time === hhmm;
-      });
+      const hit = list.find((r) => isReminderDueNow(r, now, today, hhmm, dataRef.current.habits));
 
       if (hit) {
         setData((prev) => ({
           ...prev,
           reminders: prev.reminders.map((r) =>
-            r.id === hit.id ? { ...r, snoozedUntil: null, lastTriggeredDate: today } : r
+            r.id === hit.id ? markReminderTriggered(r, today) : r
           ),
         }));
         setDueReminder(hit);
         playCompletionChime(dataRef.current.settings.soundEnabled);
         triggerHaptic([30, 40, 30], dataRef.current.settings.hapticsEnabled);
-        sendNotification('Study reminder — Arthovate', hit.title);
+        sendNotification(
+          getReminderPriority(hit) === 'high'
+            ? 'Priority reminder — Arthovate'
+            : 'Study reminder — Arthovate',
+          hit.description ? `${hit.title} — ${hit.description}` : hit.title
+        );
       }
 
-      // Check enabled habit reminders (honest in-app toast + optional browser notification)
+      // Check enabled habit reminders (honest in-app toast + optional browser notification, schedule-aware)
       for (const h of dataRef.current.habits) {
-        if (h.archived || !h.reminderEnabled || !h.reminderTime) continue;
+        if (!isHabitReminderDue(h, today, hhmm, dow)) continue;
         const key = `${h.id}:${today}:${h.reminderTime}`;
-        if (h.reminderTime === hhmm && !firedHabitRemindersRef.current.has(key)) {
+        if (!firedHabitRemindersRef.current.has(key)) {
           firedHabitRemindersRef.current.add(key);
           playCompletionChime(dataRef.current.settings.soundEnabled);
           triggerHaptic([25, 35], dataRef.current.settings.hapticsEnabled);
@@ -418,21 +468,50 @@ export default function App() {
           }
         }
       }
+      // Check enabled Smart Daily Planner activity reminders (reuses existing checker & deduplication)
+      for (const task of dataRef.current.tasks) {
+        if (!isPlannerReminderDue(task, today, hhmm)) continue;
+        const pkey = `${task.id}:${today}:${task.reminderTime}`;
+        if (!firedPlannerRemindersRef.current.has(pkey)) {
+          firedPlannerRemindersRef.current.add(pkey);
+          playCompletionChime(dataRef.current.settings.soundEnabled);
+          triggerHaptic([25, 35], dataRef.current.settings.hapticsEnabled);
+          showToast(`Scheduled: ${task.title}`);
+          sendNotification('Planner reminder — Arthovate', task.title);
+          break;
+        }
+      }
+
+      scheduleNextCustomReminder();
     };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkReminders();
+    };
+    const onResume = () => checkReminders();
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onResume);
+    window.addEventListener('focus', onResume);
+
+    checkReminders();
     const id = window.setInterval(checkReminders, 15_000);
-    return () => window.clearInterval(id);
-  }, [sendNotification, showToast]);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onResume);
+      window.removeEventListener('focus', onResume);
+      if (nextTimeoutId !== null) window.clearTimeout(nextTimeoutId);
+      window.clearInterval(id);
+    };
+  }, [data.reminders, data.habits, sendNotification, showToast]);
 
   const isStopwatch = data.focusTimer.mode === 'stopwatch';
   const leftMs = computeLeftMs(data.focusTimer, tickNow);
   const elapsedMs = computeElapsedMs(data.focusTimer, tickNow);
+  const activeFocusMs = computeActiveFocusMs(data.focusTimer, tickNow);
   const totalFocusMs = data.focusTimer.minutes * 60_000;
-  const timerRunning = isStopwatch
-    ? data.focusTimer.startedAt !== null
-    : data.focusTimer.endAt !== null;
-  const timerIdle = isStopwatch
-    ? data.focusTimer.startedAt === null && data.focusTimer.elapsedPausedMs === 0
-    : data.focusTimer.endAt === null && data.focusTimer.pausedLeft === 0;
+  const timerRunning = isTimerRunning(data.focusTimer);
+  const timerIdle = isTimerIdle(data.focusTimer);
   const timerProgressPct = isStopwatch
     ? Math.min(100, ((elapsedMs / 1000) % 3600) / 36)
     : totalFocusMs > 0
@@ -450,65 +529,28 @@ export default function App() {
   const handleStartFocus = useCallback(() => {
     const now = Date.now();
     triggerHaptic(20, dataRef.current.settings.hapticsEnabled);
-    setData((prev) => {
-      if (prev.focusTimer.mode === 'stopwatch') {
-        return {
-          ...prev,
-          focusTimer: {
-            ...prev.focusTimer,
-            startedAt: now,
-          },
-        };
-      }
-      const remaining = computeLeftMs(prev.focusTimer, now);
-      return {
-        ...prev,
-        focusTimer: {
-          ...prev.focusTimer,
-          endAt: now + Math.max(1000, remaining),
-          pausedLeft: 0,
-        },
-      };
-    });
+    setClockWarning(false);
+    setData((prev) => ({
+      ...prev,
+      focusTimer: startOrResumeTimer(prev.focusTimer, now),
+    }));
   }, []);
 
   const handlePauseFocus = useCallback(() => {
     const now = Date.now();
     triggerHaptic(14, dataRef.current.settings.hapticsEnabled);
-    setData((prev) => {
-      if (prev.focusTimer.mode === 'stopwatch') {
-        return {
-          ...prev,
-          focusTimer: {
-            ...prev.focusTimer,
-            startedAt: null,
-            elapsedPausedMs: computeElapsedMs(prev.focusTimer, now),
-          },
-        };
-      }
-      const remaining = Math.max(1, computeLeftMs(prev.focusTimer, now));
-      return {
-        ...prev,
-        focusTimer: {
-          ...prev.focusTimer,
-          endAt: null,
-          pausedLeft: remaining,
-        },
-      };
-    });
+    setData((prev) => ({
+      ...prev,
+      focusTimer: pauseTimer(prev.focusTimer, now),
+    }));
   }, []);
 
   const handleResetTimer = useCallback(() => {
     triggerHaptic(12, dataRef.current.settings.hapticsEnabled);
+    setClockWarning(false);
     setData((prev) => ({
       ...prev,
-      focusTimer: {
-        ...prev.focusTimer,
-        endAt: null,
-        pausedLeft: 0,
-        startedAt: null,
-        elapsedPausedMs: 0,
-      },
+      focusTimer: resetTimerToIdle(prev.focusTimer),
     }));
   }, []);
 
@@ -516,21 +558,18 @@ export default function App() {
     setData((prev) => ({
       ...prev,
       focusTimer: {
-        ...prev.focusTimer,
-        mode,
-        onBreak: false,
-        phase: 'focus',
-        cycle: 1,
-        endAt: null,
-        pausedLeft: 0,
-        startedAt: null,
-        elapsedPausedMs: 0,
-        minutes:
+        ...resetTimerToIdle(
+          prev.focusTimer,
           mode === 'pomodoro'
             ? prev.settings.pomodoroMinutes
             : mode === 'dial'
               ? Math.max(5, Math.min(120, Math.round(prev.focusTimer.minutes / 5) * 5))
-              : prev.focusTimer.minutes,
+              : prev.focusTimer.minutes
+        ),
+        mode,
+        onBreak: false,
+        phase: 'focus',
+        cycle: 1,
       },
     }));
   }, []);
@@ -684,20 +723,52 @@ export default function App() {
     }));
   };
 
-  const handleStartBreak = () => {
+  const handleStartBreak = (minutesOverride?: number, isLong?: boolean) => {
     const now = Date.now();
-    triggerHaptic(18, data.settings.hapticsEnabled);
+    const breakMins = Math.max(1, Math.min(90, minutesOverride ?? dataRef.current.settings.shortBreakMinutes ?? 5));
+    triggerHaptic(18, dataRef.current.settings.hapticsEnabled);
+    setSavedSessionSummary(null);
     setData((prev) => ({
       ...prev,
       focusTimer: {
         ...prev.focusTimer,
-        focusLength: prev.focusTimer.minutes,
+        focusLength: prev.focusTimer.focusLength || prev.focusTimer.minutes,
         onBreak: true,
-        minutes: 5,
-        endAt: now + 5 * 60_000,
+        phase: isLong ? 'longBreak' : 'shortBreak',
+        minutes: breakMins,
+        endAt: now + breakMins * 60_000,
         pausedLeft: 0,
+        startedAt: null,
+        elapsedPausedMs: 0,
+        lastResumedAt: now,
+        activeAccumulatedMs: 0,
+        pendingCompletion: null,
       },
     }));
+    setActiveTab('focus');
+  };
+
+  const handleUpdatePomodoroConfig = (patch: {
+    pomodoroMinutes?: number;
+    shortBreakMinutes?: number;
+    longBreakMinutes?: number;
+    roundsBeforeLongBreak?: number;
+  }) => {
+    setData((prev) => {
+      const nextSettings = { ...prev.settings, ...patch };
+      const shouldSyncMinutes =
+        prev.focusTimer.mode === 'pomodoro' &&
+        !prev.focusTimer.onBreak &&
+        isTimerIdle(prev.focusTimer) &&
+        typeof patch.pomodoroMinutes === 'number';
+      return {
+        ...prev,
+        settings: nextSettings,
+        focusTimer: shouldSyncMinutes
+          ? { ...prev.focusTimer, minutes: nextSettings.pomodoroMinutes, focusLength: nextSettings.pomodoroMinutes }
+          : prev.focusTimer,
+      };
+    });
   };
 
   const handleSelectFocusTask = (task: Task | null) => {
@@ -707,8 +778,83 @@ export default function App() {
         ...prev.focusTimer,
         taskId: task ? task.id : null,
         taskTitle: task ? task.title : '',
+        subjectId: task?.subjectId ? task.subjectId : prev.focusTimer.subjectId ?? null,
       },
     }));
+  };
+
+  const handleSaveCompletedSession = (overrides: {
+    subjectId: string | null;
+    topic: string;
+    notes: string;
+    status: 'completed' | 'ended_early' | 'interrupted';
+  }) => {
+    const prev = dataRef.current;
+    const pending = prev.focusTimer.pendingCompletion;
+    if (!pending) return;
+
+    const session = pendingToFocusSession(pending, overrides);
+    const nextInfo = getNextPomodoroPhase('focus', pending.cycleAtStart, prev.settings);
+    const subj = overrides.subjectId ? prev.subjects.find((s) => s.id === overrides.subjectId) : undefined;
+
+    setData((current) => {
+      const nextSessions = upsertUniqueSession(current.sessions, session);
+      const actuallyAdded = nextSessions.length > current.sessions.length;
+      return {
+        ...current,
+        sessions: nextSessions,
+        settings: {
+          ...current.settings,
+          focusCyclesCompleted: actuallyAdded
+            ? current.settings.focusCyclesCompleted + 1
+            : current.settings.focusCyclesCompleted,
+        },
+        focusTimer: {
+          ...current.focusTimer,
+          subjectId: overrides.subjectId,
+          topic: '',
+          sessionNote: '',
+          pendingCompletion: null,
+          phase: 'focus',
+          onBreak: false,
+          cycle:
+            pending.mode === 'pomodoro'
+              ? pending.completedNaturally
+                ? pending.cycleAtStart
+                : current.focusTimer.cycle
+              : current.focusTimer.cycle,
+          minutes:
+            pending.mode === 'pomodoro'
+              ? current.settings.pomodoroMinutes
+              : current.focusTimer.minutes,
+        },
+      };
+    });
+
+    playCompletionChime(prev.settings.soundEnabled);
+    showToast(`Saved ${Math.round(session.durationMinutes)} min session`);
+
+    // Store summary for non-forcing next-action step inside the completion modal
+    setSavedSessionSummary({
+      durationMs: pending.activeDurationMs,
+      subjectName: subj?.name ?? 'Unassigned',
+      isLongBreakNext: pending.mode === 'pomodoro' && nextInfo.isLongBreak,
+      nextBreakMinutes: pending.mode === 'pomodoro' ? nextInfo.nextMinutes : prev.settings.shortBreakMinutes,
+      isPomodoro: pending.mode === 'pomodoro',
+      completedNaturally: pending.completedNaturally,
+    });
+  };
+
+  const handleDiscardPendingSession = () => {
+    setSavedSessionSummary(null);
+    setData((prev) => ({
+      ...prev,
+      focusTimer: {
+        ...prev.focusTimer,
+        pendingCompletion: null,
+      },
+    }));
+    showToast('Session discarded');
   };
 
   const handleMarkFocusTaskDone = (taskId: string) => {
@@ -742,7 +888,8 @@ export default function App() {
     title: string,
     content: string,
     tag?: string,
-    subjectId?: string
+    subjectId?: string,
+    extra?: Partial<Note>
   ): string => {
     const id = generateId();
     const now = Date.now();
@@ -750,10 +897,15 @@ export default function App() {
       id,
       title,
       content,
-      tags: tag ? [tag] : [],
+      tags: extra?.tags ? extra.tags : tag ? [tag] : [],
       subjectId,
-      color: 'paper',
-      pinned: false,
+      chapter: extra?.chapter,
+      topic: extra?.topic,
+      templateId: extra?.templateId,
+      linkedNoteIds: extra?.linkedNoteIds,
+      color: extra?.color ?? 'paper',
+      pinned: Boolean(extra?.pinned),
+      favorite: Boolean(extra?.favorite),
       createdAt: now,
       updatedAt: now,
     };
@@ -770,13 +922,109 @@ export default function App() {
     });
   };
 
-  // Task / Habit / Exam handlers
-  const handleToggleTask = (id: string) => {
+  // Task / Planner / Habit / Exam handlers (single shared Task model)
+  const handleToggleTask = (id: string, dateStr?: string) => {
     triggerHaptic(12, data.settings.hapticsEnabled);
+    const targetDate = dateStr || getTodayStr();
     setData((prev) => ({
       ...prev,
-      tasks: prev.tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)),
+      tasks: prev.tasks.map((t) => {
+        if (t.id !== id) return t;
+        if (t.repeat !== 'none') {
+          const cur = getTaskStatusOnDate(t, targetDate);
+          const next: PlanActivityStatus = cur === 'completed' ? 'planned' : 'completed';
+          return {
+            ...t,
+            done: targetDate === getTodayStr() ? next === 'completed' : t.done,
+            statusByDate: { ...(t.statusByDate ?? {}), [targetDate]: next },
+          };
+        }
+        const nextDone = !t.done;
+        return {
+          ...t,
+          done: nextDone,
+          planStatus: nextDone ? 'completed' : 'planned',
+        };
+      }),
     }));
+  };
+
+  const handleSetTaskStatus = (id: string, dateStr: string, status: PlanActivityStatus) => {
+    triggerHaptic(10, data.settings.hapticsEnabled);
+    setData((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => {
+        if (t.id !== id) return t;
+        if (t.repeat !== 'none') {
+          return {
+            ...t,
+            done: dateStr === getTodayStr() ? status === 'completed' : t.done,
+            statusByDate: { ...(t.statusByDate ?? {}), [dateStr]: status },
+          };
+        }
+        return {
+          ...t,
+          done: status === 'completed',
+          planStatus: status,
+        };
+      }),
+    }));
+  };
+
+  const handleDuplicateTask = (task: Task) => {
+    const copy: Task = {
+      ...task,
+      id: generateId(),
+      title: `${task.title} (Copy)`,
+      done: false,
+      planStatus: 'planned',
+      repeat: 'none',
+      customDays: undefined,
+      repeatExceptions: undefined,
+      statusByDate: undefined,
+    };
+    setData((prev) => ({ ...prev, tasks: [copy, ...prev.tasks] }));
+    showToast(`Duplicated "${task.title}"`);
+  };
+
+  const handleUpdateSingleOccurrence = (originalTask: Task, occurrenceDate: string, replacementTask: Task) => {
+    setData((prev) => ({
+      ...prev,
+      tasks: [
+        replacementTask,
+        ...prev.tasks.map((t) =>
+          t.id === originalTask.id
+            ? {
+                ...t,
+                repeatExceptions: Array.from(new Set([...(t.repeatExceptions ?? []), occurrenceDate])),
+              }
+            : t
+        ),
+      ],
+    }));
+    showToast('Updated this occurrence only');
+  };
+
+  const handleDeletePlannerTask = (task: Task, scope: 'single' | 'series', occurrenceDate: string) => {
+    if (scope === 'single' && task.repeat !== 'none') {
+      const prevExceptions = task.repeatExceptions ?? [];
+      setData((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === task.id
+            ? { ...t, repeatExceptions: Array.from(new Set([...prevExceptions, occurrenceDate])) }
+            : t
+        ),
+      }));
+      showUndo(`Removed occurrence on ${occurrenceDate}`, () => {
+        setData((prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((t) => (t.id === task.id ? { ...t, repeatExceptions: prevExceptions } : t)),
+        }));
+      });
+      return;
+    }
+    handleDeleteTask(task.id);
   };
 
   const handlePostponeTask = (id: string) => {
@@ -785,12 +1033,18 @@ export default function App() {
     const tomorrow = addDays(getTodayStr(), 1);
     setData((prev) => ({
       ...prev,
-      tasks: prev.tasks.map((t) => (t.id === id ? { ...t, date: tomorrow } : t)),
+      tasks: prev.tasks.map((t) =>
+        t.id === id
+          ? { ...t, date: tomorrow, planStatus: t.done ? 'completed' : 'rescheduled', rescheduledFrom: orig.date }
+          : t
+      ),
     }));
     showUndo(`Moved "${orig.title}" to tomorrow`, () => {
       setData((prev) => ({
         ...prev,
-        tasks: prev.tasks.map((t) => (t.id === id ? { ...t, date: orig.date } : t)),
+        tasks: prev.tasks.map((t) =>
+          t.id === id ? { ...t, date: orig.date, planStatus: orig.planStatus, rescheduledFrom: orig.rescheduledFrom } : t
+        ),
       }));
     });
   };
@@ -814,7 +1068,15 @@ export default function App() {
     setData((prev) => ({
       ...prev,
       tasks: prev.tasks.map((t) =>
-        t.id === id ? { ...t, time: newStartHHMM, endTime: newEnd, plannedMinutes: durationMinutes } : t
+        t.id === id
+          ? {
+              ...t,
+              time: newStartHHMM,
+              endTime: newEnd,
+              plannedMinutes: durationMinutes,
+              rescheduledFrom: t.time && t.time !== newStartHHMM ? t.time : t.rescheduledFrom,
+            }
+          : t
       ),
     }));
   };
@@ -1093,18 +1355,15 @@ export default function App() {
     setData((prev) => ({
       ...prev,
       focusTimer: {
-        ...prev.focusTimer,
+        ...resetTimerToIdle(prev.focusTimer, minutes),
         mode,
         phase: 'focus',
-        minutes,
         focusLength: minutes,
         onBreak: false,
-        endAt: null,
-        pausedLeft: 0,
-        startedAt: null,
-        elapsedPausedMs: 0,
         taskId: act.linkedTaskId ?? null,
         taskTitle: act.title,
+        subjectId: act.subjectId ?? null,
+        topic: act.topic ?? '',
       },
     }));
     setHabitsPageOpen(false);
@@ -1144,14 +1403,26 @@ export default function App() {
     }));
   };
 
-  const handleStartFocusForTask = (task?: Task) => {
+  const handleStartFocusForTask = (task?: Task, dateStr?: string) => {
     if (task) {
+      const targetDate = dateStr || getTodayStr();
       setData((prev) => ({
         ...prev,
+        tasks: prev.tasks.map((t) => {
+          if (t.id !== task.id) return t;
+          const status = getTaskStatusOnDate(t, targetDate);
+          if (status === 'completed' || status === 'skipped') return t;
+          if (t.repeat !== 'none') {
+            return { ...t, statusByDate: { ...(t.statusByDate ?? {}), [targetDate]: 'started' } };
+          }
+          return { ...t, planStatus: 'started' };
+        }),
         focusTimer: {
           ...prev.focusTimer,
           taskId: task.id,
           taskTitle: task.title,
+          subjectId: task.subjectId ?? prev.focusTimer.subjectId ?? null,
+          topic: task.topic ?? task.title,
         },
       }));
     }
@@ -1354,11 +1625,13 @@ export default function App() {
               }}
               onDeleteHabit={handleDeleteHabit}
               onLogHabit={(hid, date, val) => {
+                if (date > getTodayStr() || !Number.isFinite(val)) return;
+                const safeVal = Math.max(0, val);
                 triggerHaptic(10, data.settings.hapticsEnabled);
                 setData((prev) => ({
                   ...prev,
                   habits: prev.habits.map((h) =>
-                    h.id === hid ? { ...h, logs: { ...h.logs, [date]: val } } : h
+                    h.id === hid ? { ...h, logs: { ...h.logs, [date]: safeVal } } : h
                   ),
                 }));
               }}
@@ -1367,6 +1640,8 @@ export default function App() {
               onClearAddSignal={() => setHabitsAddSignal(false)}
               initialDetailHabitId={habitsInitialDetailId}
               onClearInitialDetail={() => setHabitsInitialDetailId(null)}
+              notificationsEnabled={data.settings.notificationsEnabled}
+              onEnableNotifications={() => handleUpdateSettings({ notificationsEnabled: true })}
             />
           ) : intelligencePageOpen ? (
             <IntelligenceScreen
@@ -1482,11 +1757,29 @@ export default function App() {
             <PlanScreen
               tasks={data.tasks}
               subjects={data.subjects}
+              habits={data.habits}
+              sessions={data.sessions}
               exams={data.exams}
               reminders={data.reminders}
               onToggleTask={handleToggleTask}
+              onSetTaskStatus={handleSetTaskStatus}
               onRescheduleTaskTime={handleRescheduleTaskTime}
+              onAddTask={(newTask) => {
+                setData((prev) => ({ ...prev, tasks: [newTask, ...prev.tasks] }));
+                showToast(`Scheduled "${newTask.title}"`);
+              }}
+              onUpdateTask={(id, patch) => {
+                setData((prev) => ({
+                  ...prev,
+                  tasks: prev.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+                }));
+                showToast('Schedule updated');
+              }}
+              onUpdateSingleOccurrence={handleUpdateSingleOccurrence}
+              onDuplicateTask={handleDuplicateTask}
+              onDeleteTask={handleDeletePlannerTask}
               onOpenReminders={() => setRemindersOpen(true)}
+              onOpenHabits={() => handleOpenHabitsScreen()}
               routineSummary={
                 activeRoutine && todayRoutineSchedule
                   ? {
@@ -1505,6 +1798,8 @@ export default function App() {
                   priority: 2,
                   repeat: 'none',
                   done: false,
+                  planStatus: 'planned',
+                  category: 'Study',
                   tag: data.settings.customTags[0] ?? 'Study',
                   subjectId: data.subjects[0]?.id,
                 };
@@ -1516,17 +1811,25 @@ export default function App() {
                 if (!orig) return;
                 setData((prev) => ({
                   ...prev,
-                  tasks: prev.tasks.map((t) => (t.id === id ? { ...t, date: newDate } : t)),
+                  tasks: prev.tasks.map((t) =>
+                    t.id === id
+                      ? { ...t, date: newDate, planStatus: t.done ? 'completed' : 'rescheduled', rescheduledFrom: orig.date }
+                      : t
+                  ),
                 }));
                 showUndo(`Moved "${orig.title}" to ${newDate}`, () => {
                   setData((prev) => ({
                     ...prev,
-                    tasks: prev.tasks.map((t) => (t.id === id ? { ...t, date: orig.date } : t)),
+                    tasks: prev.tasks.map((t) =>
+                      t.id === id
+                        ? { ...t, date: orig.date, planStatus: orig.planStatus, rescheduledFrom: orig.rescheduledFrom }
+                        : t
+                    ),
                   }));
                 });
               }}
               onEditTask={openEditTask}
-              onStartFocusForTask={(t) => handleStartFocusForTask(t)}
+              onStartFocusForTask={(t, d) => handleStartFocusForTask(t, d)}
               onOpenQuickAdd={(tab, time, date) => openQuickAdd(tab, time ?? '', date)}
             />
           )}
@@ -1536,6 +1839,8 @@ export default function App() {
               timer={data.focusTimer}
               leftMs={leftMs}
               elapsedMs={elapsedMs}
+              activeFocusMs={activeFocusMs}
+              clockWarning={clockWarning}
               tasks={data.tasks}
               sessions={data.sessions}
               subjects={data.subjects}
@@ -1545,10 +1850,19 @@ export default function App() {
               longBreakMinutes={data.settings.longBreakMinutes}
               roundsBeforeLongBreak={data.settings.roundsBeforeLongBreak}
               soundEnabled={data.settings.soundEnabled}
-              celebrateCount={celebrateCount}
               reducedMotion={data.settings.reducedMotion}
               onSetMode={handleSetFocusMode}
               onSetMinutes={handleSetFocusMinutes}
+              onUpdatePomodoroConfig={handleUpdatePomodoroConfig}
+              onSetSubject={(subjectId) =>
+                setData((prev) => ({ ...prev, focusTimer: { ...prev.focusTimer, subjectId } }))
+              }
+              onSetTopic={(topic) =>
+                setData((prev) => ({ ...prev, focusTimer: { ...prev.focusTimer, topic } }))
+              }
+              onSetSessionNote={(sessionNote) =>
+                setData((prev) => ({ ...prev, focusTimer: { ...prev.focusTimer, sessionNote } }))
+              }
               onToggleSound={() =>
                 handleUpdateSettings({ soundEnabled: !data.settings.soundEnabled })
               }
@@ -1596,6 +1910,19 @@ export default function App() {
                 return copy.id;
               }}
               onDeleteNote={handleDeleteNote}
+              onBatchUpdateNotes={(patches) =>
+                setData((prev) => {
+                  const map = new Map(patches.map((p) => [p.id, p.patch]));
+                  return {
+                    ...prev,
+                    notes: prev.notes.map((n) => (map.has(n.id) ? { ...n, ...map.get(n.id) } : n)),
+                  };
+                })
+              }
+              onReplaceNotes={(nextNotes) =>
+                setData((prev) => ({ ...prev, notes: nextNotes }))
+              }
+              onNotify={showToast}
             />
           )}
 
@@ -1837,14 +2164,41 @@ export default function App() {
         onClose={() => setRemindersOpen(false)}
         reminders={data.reminders}
         subjects={data.subjects}
+        tasks={data.tasks}
+        habits={data.habits}
+        notificationsEnabled={data.settings.notificationsEnabled}
+        onEnableNotifications={() => handleUpdateSettings({ notificationsEnabled: true })}
         onSaveReminder={(r) => {
           setData((prev) => ({ ...prev, reminders: [...prev.reminders, r] }));
           showToast(`Reminder set for ${r.time}`);
         }}
+        onUpdateReminder={(id, patch) => {
+          setData((prev) => ({
+            ...prev,
+            reminders: prev.reminders.map((r) => {
+              if (r.id !== id) return r;
+              const scheduleChanged =
+                (patch.time !== undefined && patch.time !== r.time) ||
+                (patch.date !== undefined && patch.date !== r.date) ||
+                (patch.repeat !== undefined && patch.repeat !== r.repeat) ||
+                (patch.days !== undefined &&
+                  JSON.stringify(patch.days ?? []) !== JSON.stringify(r.days ?? []));
+              return {
+                ...r,
+                ...patch,
+                snoozedUntil: null,
+                lastTriggeredDate: scheduleChanged ? undefined : r.lastTriggeredDate,
+              };
+            }),
+          }));
+          showToast('Reminder updated');
+        }}
         onToggleReminder={(id) =>
           setData((prev) => ({
             ...prev,
-            reminders: prev.reminders.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)),
+            reminders: prev.reminders.map((r) =>
+              r.id === id ? { ...r, enabled: !r.enabled, snoozedUntil: !r.enabled ? r.snoozedUntil : null } : r
+            ),
           }))
         }
         onDeleteReminder={(id) => {
@@ -1855,32 +2209,83 @@ export default function App() {
             setData((prev) => ({ ...prev, reminders: [...prev.reminders, target] }));
           });
         }}
-        onSnoozeReminder={(id, mins) => {
+        onSnoozeReminder={(id, mins, targetMs) => {
+          const now = Date.now();
           setData((prev) => ({
             ...prev,
             reminders: prev.reminders.map((r) =>
-              r.id === id ? { ...r, snoozedUntil: Date.now() + mins * 60_000 } : r
+              r.id === id ? applySnooze(r, now, { minutes: mins, targetMs }) : r
             ),
           }));
-          showToast(`Snoozed ${mins} min`);
+          if (targetMs) {
+            const dt = new Date(targetMs);
+            const label = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+            showToast(`Snoozed until ${label}`);
+          } else {
+            showToast(`Snoozed ${mins} min`);
+          }
+        }}
+        onCompleteReminder={(id, status) => {
+          setData((prev) => ({
+            ...prev,
+            reminders: prev.reminders.map((r) =>
+              r.id === id
+                ? {
+                    ...r,
+                    status,
+                    completedAt: Date.now(),
+                    snoozedUntil: null,
+                    enabled: r.repeat === 'none' ? false : r.enabled,
+                  }
+                : r
+            ),
+          }));
+          showToast(status === 'completed' ? 'Reminder marked done' : 'Reminder dismissed');
+        }}
+        onRestoreReminder={(id) => {
+          setData((prev) => ({
+            ...prev,
+            reminders: prev.reminders.map((r) =>
+              r.id === id
+                ? {
+                    ...r,
+                    status: 'active',
+                    completedAt: null,
+                    enabled: true,
+                    snoozedUntil: null,
+                    lastTriggeredDate: undefined,
+                  }
+                : r
+            ),
+          }));
+          showToast('Reminder restored');
         }}
         onStartFocusFromReminder={(r) => {
           setRemindersOpen(false);
           setData((prev) => ({
             ...prev,
             focusTimer: {
-              ...prev.focusTimer,
-              taskId: null,
+              ...resetTimerToIdle(prev.focusTimer, r.focusMinutes ?? prev.focusTimer.minutes),
+              taskId: r.linkedTaskId ?? null,
               taskTitle: r.title,
-              minutes: r.focusMinutes ?? prev.focusTimer.minutes,
+              subjectId: r.subjectId ?? null,
               mode: 'dial',
-              endAt: null,
-              pausedLeft: 0,
-              startedAt: null,
-              elapsedPausedMs: 0,
+              onBreak: false,
+              phase: 'focus',
             },
           }));
           setActiveTab('focus');
+        }}
+        onOpenHabits={() => {
+          setRemindersOpen(false);
+          handleOpenHabitsScreen();
+        }}
+        onOpenPlanner={() => {
+          setRemindersOpen(false);
+          setHabitsPageOpen(false);
+          setIntelligencePageOpen(false);
+          setRoutinePageOpen(false);
+          setActiveTab('plan');
         }}
       />
 
@@ -1890,25 +2295,102 @@ export default function App() {
           className="fixed top-4 left-4 right-4 md:left-auto md:right-6 md:w-96 z-50 rounded-2xl p-4 border shadow-2xl animate-screen-in"
           style={{
             backgroundColor: 'var(--surface)',
-            borderColor: 'var(--accent)',
+            borderColor: getReminderPriority(dueReminder) === 'high' ? 'var(--error)' : 'var(--accent)',
           }}
           role="alert"
         >
           <div className="flex items-start gap-3">
             <div
               className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+              style={{
+                backgroundColor:
+                  getReminderPriority(dueReminder) === 'high' ? 'var(--error-soft)' : 'var(--accent-soft)',
+                color: getReminderPriority(dueReminder) === 'high' ? 'var(--error)' : 'var(--accent)',
+              }}
             >
               <Bell size={17} />
             </div>
             <div className="flex-1 min-w-0">
-              <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
-                Study reminder
+              <div className="flex items-center gap-2">
+                <span
+                  className="text-[11px] font-semibold uppercase tracking-wider"
+                  style={{
+                    color: getReminderPriority(dueReminder) === 'high' ? 'var(--error)' : 'var(--accent)',
+                  }}
+                >
+                  Study reminder
+                </span>
+                {getReminderPriority(dueReminder) === 'high' && (
+                  <span
+                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md"
+                    style={{ backgroundColor: 'var(--error-soft)', color: 'var(--error)' }}
+                  >
+                    High
+                  </span>
+                )}
               </div>
               <div className="text-sm font-bold text-[var(--text-main)] truncate mt-0.5">
                 {dueReminder.title}
               </div>
-              <div className="flex flex-wrap items-center gap-2 mt-3">
+              {dueReminder.description && (
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-2">
+                  {dueReminder.description}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5 mt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const r = dueReminder;
+                    setDueReminder(null);
+                    const mins = r.focusMinutes ?? dataRef.current.focusTimer.minutes;
+                    const now = Date.now();
+                    setData((prev) => ({
+                      ...prev,
+                      focusTimer: startOrResumeTimer(
+                        {
+                          ...resetTimerToIdle(prev.focusTimer, mins),
+                          taskId: r.linkedTaskId ?? null,
+                          taskTitle: r.title,
+                          subjectId: r.subjectId ?? null,
+                          mode: 'dial',
+                          onBreak: false,
+                          phase: 'focus',
+                        },
+                        now
+                      ),
+                    }));
+                    setActiveTab('focus');
+                  }}
+                  className="btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Play size={11} fill="currentColor" />
+                  Start focus
+                </button>
+                {[5, 10, 30].map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() => {
+                      const id = dueReminder.id;
+                      const now = Date.now();
+                      setDueReminder(null);
+                      setData((prev) => ({
+                        ...prev,
+                        reminders: prev.reminders.map((r) =>
+                          r.id === id ? applySnooze(r, now, { minutes: mins }) : r
+                        ),
+                      }));
+                      showToast(`Snoozed ${mins} min`);
+                    }}
+                    className="px-2.5 py-1.5 rounded-full text-xs font-medium bg-[var(--surface-raised)] text-[var(--text-main)] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Clock size={10} />
+                    {mins}m
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center justify-end gap-3 mt-2.5 pt-2 border-t border-[var(--border)]">
                 <button
                   type="button"
                   onClick={() => {
@@ -1916,47 +2398,29 @@ export default function App() {
                     setDueReminder(null);
                     setData((prev) => ({
                       ...prev,
-                      focusTimer: {
-                        ...prev.focusTimer,
-                        taskId: null,
-                        taskTitle: r.title,
-                        minutes: r.focusMinutes ?? prev.focusTimer.minutes,
-                        mode: 'dial',
-                        endAt: Date.now() + (r.focusMinutes ?? prev.focusTimer.minutes) * 60_000,
-                        pausedLeft: 0,
-                        startedAt: null,
-                        elapsedPausedMs: 0,
-                      },
-                    }));
-                    setActiveTab('focus');
-                  }}
-                  className="btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Play size={11} fill="currentColor" />
-                  Start focus
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const id = dueReminder.id;
-                    setDueReminder(null);
-                    setData((prev) => ({
-                      ...prev,
-                      reminders: prev.reminders.map((r) =>
-                        r.id === id ? { ...r, snoozedUntil: Date.now() + 10 * 60_000 } : r
+                      reminders: prev.reminders.map((item) =>
+                        item.id === r.id
+                          ? {
+                              ...item,
+                              status: 'completed',
+                              completedAt: Date.now(),
+                              snoozedUntil: null,
+                              enabled: item.repeat === 'none' ? false : item.enabled,
+                            }
+                          : item
                       ),
                     }));
-                    showToast('Snoozed 10 min');
+                    showToast('Reminder marked done');
                   }}
-                  className="px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--surface-raised)] text-[var(--text-main)] inline-flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-semibold text-[var(--success)] hover:opacity-80 inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Clock size={11} />
-                  Snooze 10m
+                  <CheckCircle2 size={12} />
+                  Done
                 </button>
                 <button
                   type="button"
                   onClick={() => setDueReminder(null)}
-                  className="ml-auto text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-main)] cursor-pointer"
+                  className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-main)] cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -2017,6 +2481,66 @@ export default function App() {
             </button>
           </div>
         </div>
+      )}
+
+      {/* Session Completion / Recovery Modal */}
+      {(data.focusTimer.pendingCompletion || savedSessionSummary) && (
+        <SessionCompletionModal
+          pending={
+            data.focusTimer.pendingCompletion ?? {
+              id: 'saved-summary',
+              date: todayStr,
+              startedAt: Date.now(),
+              endedAt: Date.now(),
+              activeDurationMs: savedSessionSummary?.durationMs ?? 0,
+              mode: savedSessionSummary?.isPomodoro ? 'pomodoro' : 'custom',
+              phase: 'focus',
+              subjectId: null,
+              taskId: null,
+              taskTitle: '',
+              tag: 'Study',
+              pausedCount: 0,
+              status: 'completed',
+              completedNaturally: true,
+              recovered: false,
+              cycleAtStart: data.focusTimer.cycle,
+            }
+          }
+          subjects={data.subjects}
+          nextBreakMinutes={
+            data.focusTimer.pendingCompletion?.mode === 'pomodoro'
+              ? getNextPomodoroPhase('focus', data.focusTimer.pendingCompletion.cycleAtStart, data.settings).nextMinutes
+              : data.settings.shortBreakMinutes
+          }
+          isLongBreakNext={
+            data.focusTimer.pendingCompletion?.mode === 'pomodoro' &&
+            getNextPomodoroPhase('focus', data.focusTimer.pendingCompletion.cycleAtStart, data.settings).isLongBreak
+          }
+          savedSessionSummary={savedSessionSummary}
+          onSave={handleSaveCompletedSession}
+          onDiscard={handleDiscardPendingSession}
+          onStartBreak={(mins, isLong) => handleStartBreak(mins, isLong)}
+          onDone={() => {
+            const shouldAdvance = Boolean(savedSessionSummary?.isPomodoro && savedSessionSummary?.completedNaturally);
+            setSavedSessionSummary(null);
+            // Advance cycle smoothly only if a Pomodoro focus block completed naturally and user skips the break
+            if (!shouldAdvance) return;
+            setData((prev) => {
+              if (prev.focusTimer.mode !== 'pomodoro') return prev;
+              const nextInfo = getNextPomodoroPhase('shortBreak', prev.focusTimer.cycle, prev.settings);
+              return {
+                ...prev,
+                focusTimer: {
+                  ...prev.focusTimer,
+                  cycle: nextInfo.nextCycle,
+                  minutes: prev.settings.pomodoroMinutes,
+                  phase: 'focus',
+                  onBreak: false,
+                },
+              };
+            });
+          }}
+        />
       )}
     </div>
   );

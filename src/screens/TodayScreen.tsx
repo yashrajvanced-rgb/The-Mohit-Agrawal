@@ -54,6 +54,7 @@ import {
 } from '../utils';
 import { DynamicHeroEnvironment } from '../components/DynamicHeroEnvironment';
 import { LiveDayClock } from '../components/LiveDayClock';
+import { DailyMotivationCard } from '../components/DailyMotivationCard';
 import {
   TicketCountdownCard,
   TICKET_ROSE_PALETTE,
@@ -778,6 +779,9 @@ export function TodayScreen({
             </button>
           </div>
         </section>
+
+        {/* Daily Motivation Code 2.0 (isolated, self-persisting) */}
+        <DailyMotivationCard />
 
         {/* Compact Arthovate Study Intelligence Summary Card */}
         <section

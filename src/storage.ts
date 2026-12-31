@@ -5,6 +5,7 @@ import type {
   FocusPhase,
   FocusTimerState,
   Flashcard,
+  HabitCategory,
   QuizAttempt,
   QuizQuestion,
   QuizSet,
@@ -17,6 +18,10 @@ import type {
   Settings,
   Subject,
 } from './types';
+import { sanitizePendingCompletion, sanitizeSessions } from './focusEngine';
+import { sanitizeTasks } from './plannerEngine';
+import { sanitizeReminders } from './reminderEngine';
+import { sanitizeNotes } from './notesEngine';
 
 const STORAGE_KEY = 'taara_observatory_data_v2';
 const LEGACY_KEY = 'taara_app_data_v1';
@@ -63,6 +68,15 @@ export const DEFAULT_FOCUS_TIMER: FocusTimerState = {
   onBreak: false,
   taskId: null,
   taskTitle: '',
+  subjectId: null,
+  topic: '',
+  sessionNote: '',
+  sessionId: null,
+  sessionStartedAt: null,
+  activeAccumulatedMs: 0,
+  lastResumedAt: null,
+  pausedCount: 0,
+  pendingCompletion: null,
 };
 
 const VALID_ACCENTS: AccentTheme[] = ['purple', 'sage', 'amber', 'rose'];
@@ -185,33 +199,81 @@ export function loadAppData(): AppData {
       onBreak,
       taskId: typeof savedTimer?.taskId === 'string' ? savedTimer.taskId : null,
       taskTitle: typeof savedTimer?.taskTitle === 'string' ? savedTimer.taskTitle : '',
+      subjectId: typeof savedTimer?.subjectId === 'string' && savedTimer.subjectId.trim() ? savedTimer.subjectId : null,
+      topic: typeof savedTimer?.topic === 'string' ? savedTimer.topic : '',
+      sessionNote: typeof savedTimer?.sessionNote === 'string' ? savedTimer.sessionNote : '',
+      sessionId: typeof savedTimer?.sessionId === 'string' && savedTimer.sessionId.trim() ? savedTimer.sessionId : null,
+      sessionStartedAt:
+        typeof savedTimer?.sessionStartedAt === 'number' && Number.isFinite(savedTimer.sessionStartedAt) && savedTimer.sessionStartedAt > 0
+          ? savedTimer.sessionStartedAt
+          : null,
+      activeAccumulatedMs:
+        typeof savedTimer?.activeAccumulatedMs === 'number' && Number.isFinite(savedTimer.activeAccumulatedMs) && savedTimer.activeAccumulatedMs > 0
+          ? savedTimer.activeAccumulatedMs
+          : 0,
+      lastResumedAt:
+        typeof savedTimer?.lastResumedAt === 'number' && Number.isFinite(savedTimer.lastResumedAt) && savedTimer.lastResumedAt > 0
+          ? savedTimer.lastResumedAt
+          : null,
+      pausedCount:
+        typeof savedTimer?.pausedCount === 'number' && Number.isFinite(savedTimer.pausedCount) && savedTimer.pausedCount >= 0
+          ? Math.round(savedTimer.pausedCount)
+          : 0,
+      pendingCompletion: sanitizePendingCompletion(savedTimer?.pendingCompletion),
     };
 
-    const reminders: Reminder[] = Array.isArray(parsed.reminders)
-      ? parsed.reminders.filter(
-          (r): r is Reminder =>
-            Boolean(r) && typeof r.id === 'string' && typeof r.title === 'string' && typeof r.time === 'string',
-        )
-      : [];
+    const reminders: Reminder[] = sanitizeReminders(parsed.reminders);
+
+    const VALID_HABIT_CATEGORIES = new Set([
+      'Study',
+      'Reading',
+      'Revision',
+      'Health',
+      'Personal Growth',
+      'Productivity',
+      'Daily Routine',
+      'Other',
+    ]);
 
     const habits = Array.isArray(parsed.habits)
-      ? parsed.habits.map((h, idx) => ({
-          ...h,
-          archived: Boolean(h.archived),
-          order: typeof h.order === 'number' ? h.order : idx,
-          reminderEnabled: Boolean(h.reminderEnabled),
-          logs: h.logs && typeof h.logs === 'object' ? h.logs : {},
-        }))
+      ? parsed.habits
+          .filter((h) => Boolean(h) && typeof h.id === 'string' && typeof h.title === 'string')
+          .map((h, idx) => {
+            const safeLogs: Record<string, number> = {};
+            if (h.logs && typeof h.logs === 'object') {
+              for (const [k, v] of Object.entries(h.logs)) {
+                if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+                  safeLogs[k] = v;
+                }
+              }
+            }
+            const safeReminderDays = Array.isArray(h.reminderDays)
+              ? Array.from(
+                  new Set(h.reminderDays.filter((d) => typeof d === 'number' && d >= 0 && d <= 6).map((d) => Math.floor(d)))
+                ).sort((a, b) => a - b)
+              : undefined;
+            const safeCategory: HabitCategory | undefined =
+              typeof h.category === 'string' && VALID_HABIT_CATEGORIES.has(h.category)
+                ? (h.category as HabitCategory)
+                : undefined;
+
+            return {
+              ...h,
+              category: safeCategory,
+              targetValue:
+                typeof h.targetValue === 'number' && Number.isFinite(h.targetValue) && h.targetValue >= 1
+                  ? Math.round(h.targetValue)
+                  : 1,
+              archived: Boolean(h.archived),
+              order: typeof h.order === 'number' ? h.order : idx,
+              reminderEnabled: Boolean(h.reminderEnabled),
+              reminderDays: safeReminderDays && safeReminderDays.length > 0 ? safeReminderDays : undefined,
+              logs: safeLogs,
+            };
+          })
       : [];
 
-    const notes = Array.isArray(parsed.notes)
-      ? parsed.notes.map((n) => ({
-          ...n,
-          favorite: Boolean(n.favorite),
-          archived: Boolean(n.archived),
-          trashedAt: typeof n.trashedAt === 'number' ? n.trashedAt : null,
-        }))
-      : [];
+    const notes = sanitizeNotes(parsed.notes);
 
     const revisions: RevisionItem[] = Array.isArray(parsed.revisions)
       ? parsed.revisions.filter(
@@ -306,10 +368,10 @@ export function loadAppData(): AppData {
     return {
       subjects,
       exams: Array.isArray(parsed.exams) ? parsed.exams : [],
-      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+      tasks: sanitizeTasks(parsed.tasks),
       habits,
       reminders,
-      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+      sessions: sanitizeSessions(parsed.sessions),
       notes,
       revisions,
       flashcards,
