@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import {
   CalendarCheck2,
   CalendarDays,
@@ -15,8 +17,6 @@ import {
   Search,
   CheckCircle2,
   Flame,
-  Bell,
-  Clock,
 } from 'lucide-react';
 import type {
   AppData,
@@ -57,6 +57,7 @@ import { Onboarding } from './components/Onboarding';
 import { QuickAddSheet, type QuickAddTab } from './components/QuickAddSheet';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { RemindersModal } from './components/RemindersModal';
+import { StudyReminderOverlay } from './components/StudyReminderOverlay';
 import { SessionCompletionModal } from './components/SessionCompletionModal';
 import { HabitsScreen } from './components/HabitTracker';
 import { isHabitReminderDue } from './habitStats';
@@ -146,6 +147,9 @@ export default function App() {
   const [intelligenceInitialTab, setIntelligenceInitialTab] = useState<IntelligenceTab>('overview');
   const [routinePageOpen, setRoutinePageOpen] = useState(false);
   const [routineOpenImageSignal, setRoutineOpenImageSignal] = useState(false);
+  const [noteEditorOpen, setNoteEditorOpen] = useState(false);
+  const [closeNoteEditorSignal, setCloseNoteEditorSignal] = useState(0);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const firedHabitRemindersRef = useRef<Set<string>>(new Set());
   const firedRevisionRemindersRef = useRef<Set<string>>(new Set());
   const firedRoutineRemindersRef = useRef<Set<string>>(new Set());
@@ -156,6 +160,7 @@ export default function App() {
   const undoTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const finishingRef = useRef(false);
+  const scrollPositionsRef = useRef<Record<string, number>>({});
   const dataRef = useRef(data);
 
   useEffect(() => {
@@ -633,6 +638,143 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [searchOpen, quickAddOpen, activeTab, openQuickAdd, handlePauseFocus, handleStartFocus]);
+
+  // Per-tab scroll position preservation + re-tap active tab scrolls smoothly to top
+  const handleSelectTab = useCallback(
+    (nextTab: NavTab) => {
+      const inChildScreen = habitsPageOpen || intelligencePageOpen || routinePageOpen;
+      if (!inChildScreen && activeTab === nextTab) {
+        window.scrollTo({ top: 0, behavior: data.settings.reducedMotion ? 'auto' : 'smooth' });
+        return;
+      }
+      if (!inChildScreen) {
+        scrollPositionsRef.current[activeTab] = window.scrollY;
+      }
+      setHabitsPageOpen(false);
+      setIntelligencePageOpen(false);
+      setRoutinePageOpen(false);
+      setActiveTab(nextTab);
+      window.requestAnimationFrame(() => {
+        const savedY = scrollPositionsRef.current[nextTab] ?? 0;
+        window.scrollTo({ top: savedY, behavior: 'auto' });
+      });
+    },
+    [activeTab, habitsPageOpen, intelligencePageOpen, routinePageOpen, data.settings.reducedMotion]
+  );
+
+  // Detect soft keyboard open so bottom navigation hides cleanly on Android/mobile
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const update = () => {
+      const typing = isTypingTarget(document.activeElement);
+      setKeyboardOpen(typing && vv.height < window.innerHeight * 0.78);
+    };
+    vv.addEventListener('resize', update);
+    window.addEventListener('focusin', update);
+    window.addEventListener('focusout', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      window.removeEventListener('focusin', update);
+      window.removeEventListener('focusout', update);
+    };
+  }, []);
+
+  // Centralized Android hardware Back button handler
+  const backStateRef = useRef({
+    quickAddOpen,
+    searchOpen,
+    remindersOpen,
+    dueReminder: Boolean(dueReminder),
+    habitsPageOpen,
+    intelligencePageOpen,
+    routinePageOpen,
+    noteEditorOpen,
+    activeTab,
+    timerRunning,
+  });
+  backStateRef.current = {
+    quickAddOpen,
+    searchOpen,
+    remindersOpen,
+    dueReminder: Boolean(dueReminder),
+    habitsPageOpen,
+    intelligencePageOpen,
+    routinePageOpen,
+    noteEditorOpen,
+    activeTab,
+    timerRunning,
+  };
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let handle: { remove: () => Promise<void> } | null = null;
+    CapApp.addListener('backButton', () => {
+      // Priority 1: dismiss soft keyboard if an editable input has focus
+      if (isTypingTarget(document.activeElement) && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+        return;
+      }
+      const s = backStateRef.current;
+      // Priority 2: close active modals/sheets/banners
+      if (s.quickAddOpen) {
+        setQuickAddOpen(false);
+        setEditingTask(null);
+        setEditingHabit(null);
+        setQuickAddDate(undefined);
+        return;
+      }
+      // Priority 3: exit search mode
+      if (s.searchOpen) {
+        setSearchOpen(false);
+        return;
+      }
+      if (s.remindersOpen) {
+        setRemindersOpen(false);
+        return;
+      }
+      if (s.dueReminder) {
+        setDueReminder(null);
+        return;
+      }
+      // Priority 4: minimize active Focus session back to Home without stopping the timer
+      if (s.activeTab === 'focus' && s.timerRunning) {
+        setActiveTab('today');
+        return;
+      }
+      // Priority 5: close child screens and note editor before changing tabs
+      if (s.habitsPageOpen) {
+        setHabitsPageOpen(false);
+        return;
+      }
+      if (s.intelligencePageOpen) {
+        setIntelligencePageOpen(false);
+        return;
+      }
+      if (s.routinePageOpen) {
+        setRoutinePageOpen(false);
+        return;
+      }
+      if (s.activeTab === 'notes' && s.noteEditorOpen) {
+        setCloseNoteEditorSignal((n) => n + 1);
+        return;
+      }
+      // Priority 6: from any non-Home tab root, go to Home
+      if (s.activeTab !== 'today') {
+        setActiveTab('today');
+        return;
+      }
+      // Priority 7: on Home, exit the app
+      CapApp.exitApp().catch(() => {});
+    })
+      .then((h) => {
+        handle = h;
+      })
+      .catch(() => {});
+    return () => {
+      handle?.remove().catch(() => {});
+    };
+  }, []);
 
   // Real sidebar today progress & streak
   const todayStr = getTodayStr();
@@ -1463,6 +1605,13 @@ export default function App() {
     );
   }
 
+  const hideBottomBar =
+    habitsPageOpen ||
+    intelligencePageOpen ||
+    routinePageOpen ||
+    keyboardOpen ||
+    (activeTab === 'notes' && noteEditorOpen) ||
+    (activeTab === 'focus' && timerRunning);
   const showMiniTimer = !timerIdle && activeTab !== 'focus';
   const miniClock = formatTimerClock(leftMs);
   const ringR = 16;
@@ -1520,12 +1669,7 @@ export default function App() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => {
-                    setHabitsPageOpen(false);
-                    setIntelligencePageOpen(false);
-                    setRoutinePageOpen(false);
-                    setActiveTab(id);
-                  }}
+                  onClick={() => handleSelectTab(id)}
                   aria-current={active ? 'page' : undefined}
                   className="focus-ring w-full min-h-[46px] rounded-xl flex items-center justify-center lg:justify-between px-3 text-sm font-semibold transition-colors cursor-pointer group"
                   style={{
@@ -1586,12 +1730,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => {
-              setHabitsPageOpen(false);
-              setIntelligencePageOpen(false);
-              setRoutinePageOpen(false);
-              setActiveTab('settings');
-            }}
+            onClick={() => handleSelectTab('settings')}
             aria-current={activeTab === 'settings' ? 'page' : undefined}
             className="focus-ring w-full min-h-[46px] rounded-xl flex items-center justify-center lg:justify-start gap-3 px-3 text-sm font-semibold transition-colors cursor-pointer"
             style={{
@@ -1606,9 +1745,15 @@ export default function App() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0 px-5 sm:px-7 lg:px-10 py-6 pb-32 md:pb-12">
+      <main
+        className={`flex-1 min-w-0 px-5 sm:px-7 lg:px-10 py-6 md:pb-12 ${
+          hideBottomBar ? 'pb-10' : 'pb-28'
+        }`}
+        style={{ paddingTop: 'max(1.5rem, env(safe-area-inset-top))' }}
+      >
         <div className="max-w-6xl mx-auto">
           {habitsPageOpen ? (
+            <div className="animate-child-in">
             <HabitsScreen
               habits={data.habits}
               subjects={data.subjects}
@@ -1643,7 +1788,9 @@ export default function App() {
               notificationsEnabled={data.settings.notificationsEnabled}
               onEnableNotifications={() => handleUpdateSettings({ notificationsEnabled: true })}
             />
+            </div>
           ) : intelligencePageOpen ? (
+            <div className="animate-child-in">
             <IntelligenceScreen
               initialTab={intelligenceInitialTab}
               tasks={data.tasks}
@@ -1679,7 +1826,9 @@ export default function App() {
               onRecordQuizAttempt={handleRecordQuizAttempt}
               onNotify={showToast}
             />
+            </div>
           ) : routinePageOpen ? (
+            <div className="animate-child-in">
             <RoutineArchitectScreen
               routines={data.routines}
               routineHistory={data.routineHistory}
@@ -1699,6 +1848,7 @@ export default function App() {
               onDeleteDesign={handleDeleteRoutineDesign}
               onNotify={showToast}
             />
+            </div>
           ) : activeTab === 'today' && (
             <TodayScreen
               tasks={data.tasks}
@@ -1887,6 +2037,8 @@ export default function App() {
               availableTags={data.settings.customTags}
               initialSelectedNoteId={selectedLibraryNoteId}
               onClearInitialSelected={() => setSelectedLibraryNoteId(null)}
+              onEditorOpenChange={setNoteEditorOpen}
+              closeEditorSignal={closeNoteEditorSignal}
               onCreateNote={handleCreateNote}
               onUpdateNote={(id, patch) =>
                 setData((prev) => ({
@@ -2012,7 +2164,15 @@ export default function App() {
 
       {/* Persistent Mini Timer while running/paused on another tab */}
       {showMiniTimer && (
-        <div className="fixed left-4 right-4 md:left-auto md:right-6 bottom-[106px] md:bottom-6 z-30 md:w-80 rounded-[20px] overflow-hidden border border-[var(--border-strong)] bg-[var(--surface)]/95 backdrop-blur-md shadow-xl animate-screen-in">
+        <div
+          className="fixed left-4 right-4 md:left-auto md:right-6 md:bottom-6 z-30 md:w-80 rounded-[20px] overflow-hidden border border-[var(--border-strong)] bg-[var(--surface)] animate-screen-in"
+          style={{
+            bottom: hideBottomBar
+              ? 'max(16px, env(safe-area-inset-bottom))'
+              : 'calc(80px + env(safe-area-inset-bottom))',
+            boxShadow: 'var(--shadow-elevated)',
+          }}
+        >
           <div className="h-1 w-full bg-[var(--surface-raised)]">
             <div
               className="h-full transition-all duration-300"
@@ -2076,16 +2236,12 @@ export default function App() {
         </div>
       )}
 
-      {/* Custom 5-tab bottom navigation bar with raised center Focus button */}
+      {/* Hybrid Premium 5-tab bottom navigation bar */}
       <BottomBar
         activeTab={activeTab}
         timerRunning={timerRunning}
-        onSelect={(tab) => {
-          setHabitsPageOpen(false);
-          setIntelligencePageOpen(false);
-          setRoutinePageOpen(false);
-          setActiveTab(tab);
-        }}
+        hidden={hideBottomBar}
+        onSelect={handleSelectTab}
       />
 
       <QuickAddSheet
@@ -2276,6 +2432,10 @@ export default function App() {
           }));
           setActiveTab('focus');
         }}
+        onPreviewReminder={(r) => {
+          setRemindersOpen(false);
+          setDueReminder(r);
+        }}
         onOpenHabits={() => {
           setRemindersOpen(false);
           handleOpenHabitsScreen();
@@ -2289,174 +2449,120 @@ export default function App() {
         }}
       />
 
-      {/* Calm In-App Due Study Reminder Banner */}
+      {/* Incoming-Study-Reminder Full-Screen Overlay (not a phone call) */}
       {dueReminder && (
-        <div
-          className="fixed top-4 left-4 right-4 md:left-auto md:right-6 md:w-96 z-50 rounded-2xl p-4 border shadow-2xl animate-screen-in"
-          style={{
-            backgroundColor: 'var(--surface)',
-            borderColor: getReminderPriority(dueReminder) === 'high' ? 'var(--error)' : 'var(--accent)',
+        <StudyReminderOverlay
+          reminder={dueReminder}
+          subject={dueReminder.subjectId ? data.subjects.find((s) => s.id === dueReminder.subjectId) : undefined}
+          onStartFocus={(r) => {
+            setDueReminder(null);
+            const mins = r.focusMinutes ?? dataRef.current.focusTimer.minutes;
+            const now = Date.now();
+            setData((prev) => ({
+              ...prev,
+              focusTimer: startOrResumeTimer(
+                {
+                  ...resetTimerToIdle(prev.focusTimer, mins),
+                  taskId: r.linkedTaskId ?? null,
+                  taskTitle: r.title,
+                  subjectId: r.subjectId ?? null,
+                  mode: 'dial',
+                  onBreak: false,
+                  phase: 'focus',
+                },
+                now
+              ),
+            }));
+            setActiveTab('focus');
           }}
-          role="alert"
-        >
-          <div className="flex items-start gap-3">
-            <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor:
-                  getReminderPriority(dueReminder) === 'high' ? 'var(--error-soft)' : 'var(--accent-soft)',
-                color: getReminderPriority(dueReminder) === 'high' ? 'var(--error)' : 'var(--accent)',
-              }}
-            >
-              <Bell size={17} />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <span
-                  className="text-[11px] font-semibold uppercase tracking-wider"
-                  style={{
-                    color: getReminderPriority(dueReminder) === 'high' ? 'var(--error)' : 'var(--accent)',
-                  }}
-                >
-                  Study reminder
-                </span>
-                {getReminderPriority(dueReminder) === 'high' && (
-                  <span
-                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md"
-                    style={{ backgroundColor: 'var(--error-soft)', color: 'var(--error)' }}
-                  >
-                    High
-                  </span>
-                )}
-              </div>
-              <div className="text-sm font-bold text-[var(--text-main)] truncate mt-0.5">
-                {dueReminder.title}
-              </div>
-              {dueReminder.description && (
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-2">
-                  {dueReminder.description}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-1.5 mt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const r = dueReminder;
-                    setDueReminder(null);
-                    const mins = r.focusMinutes ?? dataRef.current.focusTimer.minutes;
-                    const now = Date.now();
-                    setData((prev) => ({
-                      ...prev,
-                      focusTimer: startOrResumeTimer(
-                        {
-                          ...resetTimerToIdle(prev.focusTimer, mins),
-                          taskId: r.linkedTaskId ?? null,
-                          taskTitle: r.title,
-                          subjectId: r.subjectId ?? null,
-                          mode: 'dial',
-                          onBreak: false,
-                          phase: 'focus',
-                        },
-                        now
-                      ),
-                    }));
-                    setActiveTab('focus');
-                  }}
-                  className="btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Play size={11} fill="currentColor" />
-                  Start focus
-                </button>
-                {[5, 10, 30].map((mins) => (
-                  <button
-                    key={mins}
-                    type="button"
-                    onClick={() => {
-                      const id = dueReminder.id;
-                      const now = Date.now();
-                      setDueReminder(null);
-                      setData((prev) => ({
-                        ...prev,
-                        reminders: prev.reminders.map((r) =>
-                          r.id === id ? applySnooze(r, now, { minutes: mins }) : r
-                        ),
-                      }));
-                      showToast(`Snoozed ${mins} min`);
-                    }}
-                    className="px-2.5 py-1.5 rounded-full text-xs font-medium bg-[var(--surface-raised)] text-[var(--text-main)] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Clock size={10} />
-                    {mins}m
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center justify-end gap-3 mt-2.5 pt-2 border-t border-[var(--border)]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const r = dueReminder;
-                    setDueReminder(null);
-                    setData((prev) => ({
-                      ...prev,
-                      reminders: prev.reminders.map((item) =>
-                        item.id === r.id
-                          ? {
-                              ...item,
-                              status: 'completed',
-                              completedAt: Date.now(),
-                              snoozedUntil: null,
-                              enabled: item.repeat === 'none' ? false : item.enabled,
-                            }
-                          : item
-                      ),
-                    }));
-                    showToast('Reminder marked done');
-                  }}
-                  className="text-xs font-semibold text-[var(--success)] hover:opacity-80 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <CheckCircle2 size={12} />
-                  Done
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDueReminder(null)}
-                  className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-main)] cursor-pointer"
-                >
-                  Dismiss
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+          onSnooze={(r, mins) => {
+            const now = Date.now();
+            setDueReminder(null);
+            setData((prev) => ({
+              ...prev,
+              reminders: prev.reminders.map((item) =>
+                item.id === r.id ? applySnooze(item, now, { minutes: mins }) : item
+              ),
+            }));
+            showToast(`Snoozed ${mins} min`);
+          }}
+          onReschedule={(r, nextDate, nextTime) => {
+            setDueReminder(null);
+            setData((prev) => ({
+              ...prev,
+              reminders: prev.reminders.map((item) =>
+                item.id === r.id
+                  ? {
+                      ...item,
+                      date: nextDate,
+                      time: nextTime,
+                      enabled: true,
+                      status: 'active',
+                      snoozedUntil: null,
+                      lastTriggeredDate: undefined,
+                    }
+                  : item
+              ),
+            }));
+            showToast(`Rescheduled to ${nextTime}`);
+          }}
+          onMarkDone={(r) => {
+            setDueReminder(null);
+            setData((prev) => ({
+              ...prev,
+              reminders: prev.reminders.map((item) =>
+                item.id === r.id
+                  ? {
+                      ...item,
+                      status: 'completed',
+                      completedAt: Date.now(),
+                      snoozedUntil: null,
+                      enabled: item.repeat === 'none' ? false : item.enabled,
+                    }
+                  : item
+              ),
+            }));
+            showToast('Reminder marked done');
+          }}
+          onDismiss={() => setDueReminder(null)}
+        />
       )}
 
-      {/* Quick Toast Notification */}
+      {/* Quick Snackbar Notification */}
       {toastMessage && !undoEntry && (
         <div
-          className="fixed left-1/2 -translate-x-1/2 bottom-28 md:bottom-6 z-50 rounded-full px-4 py-2.5 flex items-center gap-2 shadow-xl border animate-screen-in whitespace-nowrap"
+          className="fixed left-1/2 -translate-x-1/2 md:bottom-6 z-50 rounded-[14px] px-4 py-3 flex items-center gap-2 border border-[var(--border-strong)] animate-screen-in max-w-[92vw]"
           style={{
-            backgroundColor: '#1D2135',
-            borderColor: 'rgba(241, 242, 250, 0.14)',
-            color: '#F1F2FA',
+            bottom: hideBottomBar
+              ? 'max(20px, env(safe-area-inset-bottom))'
+              : 'calc(84px + env(safe-area-inset-bottom))',
+            backgroundColor: 'var(--surface-raised)',
+            color: 'var(--text-main)',
+            boxShadow: 'var(--shadow-elevated)',
           }}
           role="status"
+          aria-live="polite"
         >
-          <CheckCircle2 size={15} style={{ color: '#4FD1A5' }} />
-          <span className="text-sm font-medium">{toastMessage}</span>
+          <CheckCircle2 size={16} className="shrink-0" style={{ color: 'var(--forest)' }} />
+          <span className="text-[14px] font-medium truncate">{toastMessage}</span>
         </div>
       )}
 
       {undoEntry && (
         <div
-          className="fixed left-4 right-4 md:left-auto md:right-6 bottom-24 md:bottom-6 z-50 md:min-w-[300px] rounded-2xl px-4 py-3 flex items-center justify-between gap-4 shadow-xl border animate-screen-in"
+          className="fixed left-4 right-4 md:left-auto md:right-6 md:bottom-6 z-50 md:min-w-[300px] rounded-[14px] px-4 py-3 flex items-center justify-between gap-4 border border-[var(--border-strong)] animate-screen-in"
           style={{
-            backgroundColor: '#1D2135',
-            borderColor: 'rgba(241, 242, 250, 0.14)',
-            color: '#F1F2FA',
+            bottom: hideBottomBar
+              ? 'max(20px, env(safe-area-inset-bottom))'
+              : 'calc(84px + env(safe-area-inset-bottom))',
+            backgroundColor: 'var(--surface-raised)',
+            color: 'var(--text-main)',
+            boxShadow: 'var(--shadow-elevated)',
           }}
           role="status"
+          aria-live="polite"
         >
-          <span className="text-sm truncate">{undoEntry.message}</span>
+          <span className="text-[14px] truncate">{undoEntry.message}</span>
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
@@ -2465,8 +2571,8 @@ export default function App() {
                 setUndoEntry(null);
                 if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
               }}
-              className="focus-ring min-h-[34px] px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-              style={{ color: '#FFC46B' }}
+              className="focus-ring motion-press min-h-[38px] px-3 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-[var(--primary-soft)]"
+              style={{ color: 'var(--accent)' }}
             >
               <Undo2 size={14} />
               Undo
@@ -2475,9 +2581,10 @@ export default function App() {
               type="button"
               onClick={() => setUndoEntry(null)}
               aria-label="Dismiss"
-              className="focus-ring w-7 h-7 rounded-full flex items-center justify-center text-[#AEB2C9] cursor-pointer"
+              className="focus-ring w-9 h-9 rounded-[10px] flex items-center justify-center cursor-pointer hover:bg-[var(--surface)]"
+              style={{ color: 'var(--text-secondary)' }}
             >
-              <X size={14} />
+              <X size={16} />
             </button>
           </div>
         </div>

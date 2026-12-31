@@ -39,6 +39,8 @@ import {
   X,
   FileText,
   FolderOpen,
+  MoreHorizontal,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { Note, NoteColor, Subject } from '../types';
 import {
@@ -80,6 +82,8 @@ interface NotesScreenProps {
   availableTags: string[];
   initialSelectedNoteId?: string | null;
   onClearInitialSelected?: () => void;
+  onEditorOpenChange?: (open: boolean) => void;
+  closeEditorSignal?: number;
   onCreateNote: (
     title: string,
     content: string,
@@ -184,6 +188,8 @@ export function NotesScreen({
   availableTags,
   initialSelectedNoteId,
   onClearInitialSelected,
+  onEditorOpenChange,
+  closeEditorSignal,
   onCreateNote,
   onUpdateNote,
   onBatchUpdateNotes,
@@ -209,6 +215,8 @@ export function NotesScreen({
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<{ mode: 'single'; id: string; title: string } | { mode: 'empty-trash'; count: number } | null>(null);
   const [renameHint, setRenameHint] = useState<{ noteId: string; oldTitle: string; newTitle: string; count: number } | null>(null);
 
@@ -225,7 +233,19 @@ export function NotesScreen({
   const saveTimerRef = useRef<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const headerMenuRef = useRef<HTMLDivElement>(null);
   const titleBeforeFocusRef = useRef<{ id: string; title: string } | null>(null);
+
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [headerMenuOpen]);
 
   useEffect(() => {
     if (initialSelectedNoteId) {
@@ -238,6 +258,19 @@ export function NotesScreen({
       onClearInitialSelected?.();
     }
   }, [initialSelectedNoteId, onClearInitialSelected, notes]);
+
+  useEffect(() => {
+    onEditorOpenChange?.(Boolean(selectedId));
+    return () => {
+      onEditorOpenChange?.(false);
+    };
+  }, [selectedId, onEditorOpenChange]);
+
+  useEffect(() => {
+    if (closeEditorSignal && closeEditorSignal > 0) {
+      setSelectedId(null);
+    }
+  }, [closeEditorSignal]);
 
   const subjectMap = useMemo(() => new Map(subjects.map((s) => [s.id, s])), [subjects]);
 
@@ -698,11 +731,31 @@ export function NotesScreen({
     : 0;
   const selectedReadMin = Math.max(1, Math.ceil(selectedWordCount / 200));
 
+  const activeFilterCount =
+    (subjectFilter !== 'all' ? 1 : 0) +
+    (chapterFilter !== 'all' ? 1 : 0) +
+    (topicFilter !== 'all' ? 1 : 0) +
+    (tagFilter !== 'All' ? 1 : 0) +
+    (smartFilter !== 'all' ? 1 : 0) +
+    (sortBy !== 'updated' ? 1 : 0);
+
+  const hasSearchOrFilters = search.trim().length > 0 || activeFilterCount > 0;
+
+  const handleClearFilters = () => {
+    setSearch('');
+    setSubjectFilter('all');
+    setChapterFilter('all');
+    setTopicFilter('all');
+    setTagFilter('All');
+    setSmartFilter('all');
+    setSortBy('updated');
+  };
+
   return (
     <CurvedHeader
       tone="rose"
       title="Notes"
-      subtitle={`${folderCounts.all} active${pinnedCount > 0 ? ` · ${pinnedCount} pinned` : ''} · offline knowledge base`}
+      subtitle={`${folderCounts.all} active${pinnedCount > 0 ? ` · ${pinnedCount} pinned` : ''} · offline study notes`}
       actions={
         <>
           <input
@@ -716,249 +769,332 @@ export function NotesScreen({
             <LayoutTemplate size={15} />
             Templates
           </PillButton>
-          <PillButton tone="rose" variant="soft" onClick={() => setBackupOpen(true)}>
-            <HardDriveDownload size={15} />
-            Backup
-          </PillButton>
-          <PillButton tone="rose" variant="soft" onClick={() => importInputRef.current?.click()}>
-            <Upload size={15} />
-            Import .md
-          </PillButton>
-          <PillButton tone="rose" variant="soft" onClick={handleOpenDailyNote}>
-            <Calendar size={15} />
-            Daily
-          </PillButton>
           <PillButton tone="rose" onClick={handleCreate}>
             <Plus size={17} strokeWidth={2.5} />
             New note
           </PillButton>
+          <div className="relative" ref={headerMenuRef}>
+            <button
+              type="button"
+              onClick={() => setHeaderMenuOpen((v) => !v)}
+              aria-label="More note actions"
+              aria-expanded={headerMenuOpen}
+              className="focus-ring motion-press w-11 h-11 rounded-[14px] flex items-center justify-center border border-[var(--border)] cursor-pointer"
+              style={{ backgroundColor: 'var(--surface)', color: 'var(--text-main)' }}
+            >
+              <MoreHorizontal size={19} />
+            </button>
+            {headerMenuOpen && (
+              <div
+                className="absolute right-0 top-[50px] w-48 rounded-[18px] p-1.5 border border-[var(--border-strong)] z-40 animate-screen-in"
+                style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-elevated)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    handleOpenDailyNote();
+                  }}
+                  className="focus-ring w-full min-h-[44px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
+                >
+                  <Calendar size={15} style={{ color: 'var(--notes)' }} />
+                  Daily note
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    importInputRef.current?.click();
+                  }}
+                  className="focus-ring w-full min-h-[44px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
+                >
+                  <Upload size={15} style={{ color: 'var(--text-secondary)' }} />
+                  Import .md
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    setBackupOpen(true);
+                  }}
+                  className="focus-ring w-full min-h-[44px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
+                >
+                  <HardDriveDownload size={15} style={{ color: 'var(--text-secondary)' }} />
+                  Backup &amp; restore
+                </button>
+              </div>
+            )}
+          </div>
         </>
       }
     >
-      {/* Quick Capture Bar */}
-      <form
-        onSubmit={handleQuickCapture}
-        className="flex flex-col sm:flex-row gap-2 p-2.5 rounded-[18px] border border-[var(--border)]"
-        style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-card)' }}
-      >
-        <input
-          type="text"
-          value={quickTitle}
-          onChange={(e) => setQuickTitle(e.target.value)}
-          placeholder="Quick capture — type a note title and press Enter…"
-          aria-label="Quick capture note title"
-          className="focus-ring flex-1 min-h-[38px] px-3 rounded-xl bg-transparent text-sm text-[var(--text-main)] placeholder:text-[var(--text-secondary)]"
-        />
+      {/* Compact Search + Filters Toggle + View Switcher */}
+      <div className="space-y-3">
         <div className="flex items-center gap-2">
-          <select
-            value={quickSubjectId}
-            onChange={(e) => setQuickSubjectId(e.target.value)}
-            aria-label="Quick capture subject"
-            className="focus-ring min-h-[38px] px-3 rounded-xl text-xs font-medium border border-[var(--border)] bg-[var(--bg)] text-[var(--text-main)] cursor-pointer"
-          >
-            <option value="">Subject (auto)</option>
-            {subjects.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="submit"
-            disabled={!quickTitle.trim()}
-            className="btn-primary min-h-[38px] px-4 text-xs inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0"
-          >
-            <Plus size={14} />
-            Capture
-          </button>
-        </div>
-      </form>
+          <div className="relative flex-1 min-w-0">
+            <Search
+              size={16}
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              style={{ color: 'var(--text-secondary)' }}
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search notes..."
+              aria-label="Search notes"
+              className="focus-ring w-full min-h-[44px] pl-10 pr-3 rounded-[14px] text-sm border border-[var(--border)]"
+              style={{ backgroundColor: 'var(--surface)' }}
+            />
+          </div>
 
-      {/* Folders strip */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {(
-          [
-            { id: 'all', label: 'All', count: folderCounts.all },
-            { id: 'favorites', label: 'Favorites', count: folderCounts.favorites },
-            { id: 'daily', label: 'Daily', count: folderCounts.daily },
-            { id: 'lectures', label: 'Lectures', count: folderCounts.lectures },
-            { id: 'archive', label: 'Archive', count: folderCounts.archive },
-            { id: 'trash', label: 'Trash', count: folderCounts.trash },
-          ] as const
-        ).map((f) => {
-          const active = folderFilter === f.id;
-          return (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => {
-                setFolderFilter(f.id);
-                setSelectedId(null);
-              }}
-              className="focus-ring min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer inline-flex items-center gap-1.5"
-              style={{
-                backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
-                color: active ? 'var(--on-primary)' : 'var(--text-secondary)',
-                border: active ? '1px solid transparent' : '1px solid var(--border)',
-              }}
-            >
-              <span>{f.label}</span>
-              <span className="tabular-nums opacity-75">{f.count}</span>
-            </button>
-          );
-        })}
-        {folderFilter === 'trash' && folderCounts.trash > 0 && (
           <button
             type="button"
-            onClick={() => setConfirmDelete({ mode: 'empty-trash', count: folderCounts.trash })}
-            className="focus-ring ml-auto min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-            style={{ backgroundColor: 'var(--error-soft)', color: 'var(--error)' }}
+            onClick={() => setFiltersOpen((v) => !v)}
+            aria-expanded={filtersOpen}
+            aria-label="Toggle filters and quick capture"
+            className="focus-ring motion-press min-h-[44px] px-3.5 rounded-[14px] border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            style={{
+              backgroundColor: filtersOpen || activeFilterCount > 0 ? 'var(--notes-tint)' : 'var(--surface)',
+              borderColor: filtersOpen || activeFilterCount > 0 ? 'var(--notes)' : 'var(--border)',
+              color: filtersOpen || activeFilterCount > 0 ? 'var(--notes)' : 'var(--text-main)',
+            }}
           >
-            Empty trash
+            <SlidersHorizontal size={15} />
+            <span className="hidden sm:inline">Filters</span>
+            {activeFilterCount > 0 && (
+              <span
+                className="min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center tabular-nums"
+                style={{ backgroundColor: 'var(--notes)', color: isDark ? '#0B0912' : '#FFFFFF' }}
+              >
+                {activeFilterCount}
+              </span>
+            )}
           </button>
-        )}
-      </div>
+        </div>
 
-      {/* Search, Subject / Chapter / Topic filters & View switcher */}
-      <div className="flex flex-col md:flex-row gap-2.5 md:items-center flex-wrap">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search
-            size={16}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            style={{ color: 'var(--text-secondary)' }}
-          />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search titles, body, chapters, topics, tags..."
-            className="focus-ring w-full min-h-[44px] pl-10 pr-4 rounded-[15px] text-sm border border-[var(--border)]"
-            style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-card)' }}
+        {/* Slim Folders strip + View mode switcher */}
+        <div className="flex items-center justify-between gap-2.5 flex-wrap sm:flex-nowrap">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 min-w-0 flex-1">
+            {(
+              [
+                { id: 'all', label: 'All', count: folderCounts.all },
+                { id: 'favorites', label: 'Favorites', count: folderCounts.favorites },
+                { id: 'daily', label: 'Daily', count: folderCounts.daily },
+                { id: 'lectures', label: 'Lectures', count: folderCounts.lectures },
+                { id: 'archive', label: 'Archive', count: folderCounts.archive },
+                { id: 'trash', label: 'Trash', count: folderCounts.trash },
+              ] as const
+            ).map((f) => {
+              const active = folderFilter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setFolderFilter(f.id);
+                    setSelectedId(null);
+                  }}
+                  className="focus-ring motion-press min-h-[36px] px-3 rounded-[12px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 border"
+                  style={{
+                    backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
+                    color: active ? 'var(--on-primary)' : 'var(--text-secondary)',
+                    borderColor: active ? 'var(--primary)' : 'var(--border)',
+                  }}
+                >
+                  <span>{f.label}</span>
+                  <span className="tabular-nums opacity-75">{f.count}</span>
+                </button>
+              );
+            })}
+            {folderFilter === 'trash' && folderCounts.trash > 0 && (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete({ mode: 'empty-trash', count: folderCounts.trash })}
+                className="focus-ring ml-auto min-h-[36px] px-3 rounded-[12px] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                style={{ backgroundColor: 'var(--error-soft)', color: 'var(--error)' }}
+              >
+                Empty trash
+              </button>
+            )}
+          </div>
+
+          <SegmentedPill
+            tone="rose"
+            value={viewMode}
+            onChange={setViewMode}
+            options={[
+              { id: 'grid', label: 'Grid', icon: LayoutGrid },
+              { id: 'list', label: 'List', icon: List },
+              { id: 'graph', label: 'Graph', icon: Network },
+            ]}
           />
         </div>
 
-        <select
-          value={subjectFilter}
-          onChange={(e) => setSubjectFilter(e.target.value)}
-          aria-label="Filter by subject"
-          className="focus-ring min-h-[44px] px-3.5 rounded-[15px] text-sm font-medium border border-[var(--border)] cursor-pointer"
-          style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-card)' }}
-        >
-          <option value="all">All subjects</option>
-          {subjects.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-
-        {filterChapters.length > 0 && (
-          <select
-            value={chapterFilter}
-            onChange={(e) => setChapterFilter(e.target.value)}
-            aria-label="Filter by chapter"
-            className="focus-ring min-h-[44px] px-3.5 rounded-[15px] text-sm font-medium border border-[var(--border)] cursor-pointer"
-            style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-card)' }}
+        {/* Collapsible Filters, Tags & Quick Capture Panel */}
+        {filtersOpen && (
+          <div
+            className="rounded-[20px] p-4 border border-[var(--border)] space-y-3.5 animate-screen-in"
+            style={{ backgroundColor: 'var(--surface)' }}
           >
-            <option value="all">All chapters</option>
-            {filterChapters.map((ch) => (
-              <option key={ch} value={ch}>
-                {ch}
-              </option>
-            ))}
-          </select>
+            {/* Quick Capture */}
+            <form onSubmit={handleQuickCapture} className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={quickTitle}
+                onChange={(e) => setQuickTitle(e.target.value)}
+                placeholder="Quick capture — title & press Enter..."
+                aria-label="Quick capture note title"
+                className="focus-ring flex-1 min-h-[42px] px-3.5 rounded-[12px] bg-[var(--bg)] border border-[var(--border)] text-sm text-[var(--text-main)] placeholder:text-[var(--text-secondary)]"
+              />
+              <div className="flex items-center gap-2">
+                <select
+                  value={quickSubjectId}
+                  onChange={(e) => setQuickSubjectId(e.target.value)}
+                  aria-label="Quick capture subject"
+                  className="focus-ring flex-1 sm:flex-none min-h-[42px] px-3 rounded-[12px] text-xs font-medium border border-[var(--border)] bg-[var(--bg)] text-[var(--text-main)] cursor-pointer"
+                >
+                  <option value="">Subject (auto)</option>
+                  {subjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  disabled={!quickTitle.trim()}
+                  className="btn-primary min-h-[42px] px-4 text-xs inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0"
+                >
+                  <Plus size={14} />
+                  Capture
+                </button>
+              </div>
+            </form>
+
+            <div className="border-t border-[var(--border)] pt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <select
+                value={subjectFilter}
+                onChange={(e) => setSubjectFilter(e.target.value)}
+                aria-label="Filter by subject"
+                className="focus-ring min-h-[40px] px-3 rounded-[12px] text-xs font-medium border border-[var(--border)] bg-[var(--bg)] cursor-pointer"
+              >
+                <option value="all">All subjects</option>
+                {subjects.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+
+              {filterChapters.length > 0 && (
+                <select
+                  value={chapterFilter}
+                  onChange={(e) => setChapterFilter(e.target.value)}
+                  aria-label="Filter by chapter"
+                  className="focus-ring min-h-[40px] px-3 rounded-[12px] text-xs font-medium border border-[var(--border)] bg-[var(--bg)] cursor-pointer"
+                >
+                  <option value="all">All chapters</option>
+                  {filterChapters.map((ch) => (
+                    <option key={ch} value={ch}>
+                      {ch}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {filterTopics.length > 0 && (
+                <select
+                  value={topicFilter}
+                  onChange={(e) => setTopicFilter(e.target.value)}
+                  aria-label="Filter by topic"
+                  className="focus-ring min-h-[40px] px-3 rounded-[12px] text-xs font-medium border border-[var(--border)] bg-[var(--bg)] cursor-pointer"
+                >
+                  <option value="all">All topics</option>
+                  {filterTopics.map((tp) => (
+                    <option key={tp} value={tp}>
+                      {tp}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as NoteSortBy)}
+                aria-label="Sort notes"
+                className="focus-ring min-h-[40px] px-3 rounded-[12px] text-xs font-medium border border-[var(--border)] bg-[var(--bg)] cursor-pointer"
+              >
+                <option value="updated">Recently updated</option>
+                <option value="created">Newest created</option>
+                <option value="title">Title A–Z</option>
+              </select>
+            </div>
+
+            {viewMode !== 'graph' && (
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5 items-center">
+                {(
+                  [
+                    { id: 'all', label: 'All types' },
+                    { id: 'pinned', label: 'Pinned' },
+                    { id: 'favorites', label: 'Favorites' },
+                    { id: 'checklists', label: 'Checklists' },
+                  ] as const
+                ).map((item) => {
+                  const active = smartFilter === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSmartFilter(item.id)}
+                      className="focus-ring min-h-[34px] px-3 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer"
+                      style={{
+                        backgroundColor: active ? 'var(--notes-tint)' : 'var(--bg)',
+                        borderColor: active ? 'var(--notes)' : 'var(--border)',
+                        color: active ? 'var(--notes)' : 'var(--text-secondary)',
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+                <span className="h-4 w-px bg-[var(--border)] shrink-0 mx-0.5" aria-hidden="true" />
+                {filterTags.map((tg) => {
+                  const active = tagFilter === tg;
+                  return (
+                    <button
+                      key={tg}
+                      type="button"
+                      onClick={() => setTagFilter(tg)}
+                      className="focus-ring min-h-[34px] px-3 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer"
+                      style={{
+                        backgroundColor: active ? 'var(--notes)' : 'var(--bg)',
+                        borderColor: active ? 'var(--notes)' : 'var(--border)',
+                        color: active ? (isDark ? '#0B0912' : '#FFFFFF') : 'var(--text-secondary)',
+                      }}
+                    >
+                      {tg}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {hasSearchOrFilters && (
+              <div className="flex justify-end pt-1 border-t border-[var(--border)]">
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="focus-ring text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-[var(--surface-raised)] cursor-pointer"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  Clear all filters
+                </button>
+              </div>
+            )}
+          </div>
         )}
-
-        {filterTopics.length > 0 && (
-          <select
-            value={topicFilter}
-            onChange={(e) => setTopicFilter(e.target.value)}
-            aria-label="Filter by topic"
-            className="focus-ring min-h-[44px] px-3.5 rounded-[15px] text-sm font-medium border border-[var(--border)] cursor-pointer"
-            style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-card)' }}
-          >
-            <option value="all">All topics</option>
-            {filterTopics.map((tp) => (
-              <option key={tp} value={tp}>
-                {tp}
-              </option>
-            ))}
-          </select>
-        )}
-
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value as NoteSortBy)}
-          aria-label="Sort notes"
-          className="focus-ring min-h-[44px] px-3.5 rounded-[15px] text-sm font-medium border border-[var(--border)] cursor-pointer"
-          style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-card)' }}
-        >
-          <option value="updated">Recently updated</option>
-          <option value="created">Newest created</option>
-          <option value="title">Title A–Z</option>
-        </select>
-
-        <SegmentedPill
-          tone="rose"
-          value={viewMode}
-          onChange={setViewMode}
-          options={[
-            { id: 'grid', label: 'Grid', icon: LayoutGrid },
-            { id: 'list', label: 'List', icon: List },
-            { id: 'graph', label: 'Graph', icon: Network },
-          ]}
-        />
       </div>
-
-      {/* Smart & Tag filters */}
-      {viewMode !== 'graph' && (
-        <div className="flex gap-2 overflow-x-auto pb-1 items-center">
-          {(
-            [
-              { id: 'all', label: 'All notes' },
-              { id: 'pinned', label: 'Pinned' },
-              { id: 'favorites', label: 'Favorites' },
-              { id: 'checklists', label: 'Checklists' },
-            ] as const
-          ).map((item) => {
-            const active = smartFilter === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSmartFilter(item.id)}
-                className="focus-ring min-h-[34px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer"
-                style={{
-                  backgroundColor: active ? 'var(--notes-tint)' : 'var(--surface)',
-                  color: active ? 'var(--notes)' : 'var(--text-secondary)',
-                  boxShadow: 'var(--shadow-card)',
-                }}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-          <span className="h-5 w-px bg-[var(--border)] shrink-0 mx-1" aria-hidden="true" />
-          {filterTags.map((tg) => {
-            const active = tagFilter === tg;
-            return (
-              <button
-                key={tg}
-                type="button"
-                onClick={() => setTagFilter(tg)}
-                className="focus-ring min-h-[34px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer"
-                style={{
-                  backgroundColor: active ? 'var(--notes)' : 'var(--surface)',
-                  color: active ? '#FFFFFF' : 'var(--text-secondary)',
-                  boxShadow: 'var(--shadow-card)',
-                }}
-              >
-                {tg}
-              </button>
-            );
-          })}
-        </div>
-      )}
 
       {viewMode === 'graph' ? (
         <NotesGraphCanvas
@@ -979,14 +1115,39 @@ export function NotesScreen({
           {/* Note cards list / grid */}
           <div className={`lg:col-span-5 ${selectedNote ? 'hidden lg:block' : 'block'}`}>
             {filteredNotes.length === 0 ? (
-              <EmptyState
-                tone="rose"
-                icon={NotebookPen}
-                title="No notes match yet"
-                description="Capture lecture ideas, formula sheets, checklists, or daily notes — everything stays offline."
-                actionLabel="Create note"
-                onAction={handleCreate}
-              />
+              hasSearchOrFilters ? (
+                <EmptyState
+                  tone="rose"
+                  icon={Search}
+                  title="No notes match your search"
+                  description="Try a different keyword or clear your active filters to see all saved notes."
+                  actionLabel="Clear filters"
+                  onAction={handleClearFilters}
+                />
+              ) : (
+                <EmptyState
+                  tone="rose"
+                  icon={NotebookPen}
+                  title={
+                    folderFilter === 'trash'
+                      ? 'Trash is empty'
+                      : folderFilter === 'archive'
+                        ? 'No archived notes'
+                        : folderFilter === 'favorites'
+                          ? 'No favorites yet'
+                          : 'No notes yet'
+                  }
+                  description={
+                    folderFilter === 'trash'
+                      ? 'Notes you delete stay here until you remove them permanently.'
+                      : folderFilter === 'archive'
+                        ? 'Archive older notes to keep your main workspace clean.'
+                        : 'Capture lecture ideas, formula sheets, checklists, or daily notes — everything stays offline.'
+                  }
+                  actionLabel={folderFilter === 'all' ? 'Create first note' : 'New note'}
+                  onAction={handleCreate}
+                />
+              )
             ) : (
               <div
                 className={
@@ -1030,13 +1191,11 @@ export function NotesScreen({
                           setSavedNotice('');
                         }
                       }}
-                      className="focus-ring w-full text-left p-4 rounded-[22px] border transition-all duration-150 hover:scale-[1.01] cursor-pointer flex flex-col justify-between gap-3"
+                      className="focus-ring motion-press w-full text-left p-4 rounded-[20px] border transition-colors cursor-pointer flex flex-col justify-between gap-3"
                       style={{
                         backgroundColor: isDark ? colorMeta.darkBg : colorMeta.lightBg,
                         borderColor: active ? 'var(--notes)' : isDark ? colorMeta.darkBorder : colorMeta.lightBorder,
-                        boxShadow: active
-                          ? '0 0 0 2px var(--notes), var(--shadow-card)'
-                          : 'var(--shadow-card)',
+                        boxShadow: active ? '0 0 0 1px var(--notes)' : 'none',
                       }}
                     >
                       <div className="space-y-1.5 min-w-0">
@@ -1060,10 +1219,10 @@ export function NotesScreen({
                                 handleFieldUpdate(note.id, { pinned: !note.pinned });
                               }}
                               aria-label={note.pinned ? 'Unpin note' : 'Pin note'}
-                              className="focus-ring w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                              className="focus-ring motion-press w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                               style={{ color: note.pinned ? 'var(--notes)' : 'var(--text-secondary)' }}
                             >
-                              <Pin size={14} fill={note.pinned ? 'currentColor' : 'none'} />
+                              <Pin size={15} fill={note.pinned ? 'currentColor' : 'none'} />
                             </button>
                           </div>
                         </div>
@@ -1120,11 +1279,10 @@ export function NotesScreen({
           <div className={`lg:col-span-7 ${selectedNote ? 'block' : 'hidden lg:block'}`}>
             {selectedNote ? (
               <section
-                className="rounded-[24px] p-5 sm:p-6 space-y-4 border transition-colors"
+                className="rounded-[20px] p-4 sm:p-6 space-y-4 border transition-colors"
                 style={{
                   backgroundColor: isDark ? selectedColorMeta.darkBg : selectedColorMeta.lightBg,
                   borderColor: isDark ? selectedColorMeta.darkBorder : selectedColorMeta.lightBorder,
-                  boxShadow: 'var(--shadow-card)',
                 }}
               >
                 {/* Toolbar top */}
@@ -1134,9 +1292,9 @@ export function NotesScreen({
                       type="button"
                       onClick={() => setSelectedId(null)}
                       aria-label="Back to notes"
-                      className="focus-ring lg:hidden w-9 h-9 -ml-1.5 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                      className="focus-ring motion-press lg:hidden w-11 h-11 -ml-2 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                     >
-                      <ArrowLeft size={18} />
+                      <ArrowLeft size={19} />
                     </button>
 
                     <SegmentedPill
@@ -1150,13 +1308,17 @@ export function NotesScreen({
                     />
 
                     {savedNotice && (
-                      <span className="text-xs font-medium hidden sm:inline" style={{ color: 'var(--text-secondary)' }}>
+                      <span
+                        className="text-[11px] font-medium tabular-nums"
+                        style={{ color: 'var(--text-secondary)' }}
+                        aria-live="polite"
+                      >
                         {savedNotice}
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1 relative">
+                  <div className="flex items-center gap-0.5 overflow-x-auto flex-nowrap max-w-full relative pb-0.5">
                     {editorMode === 'edit' && (
                       <>
                         <button
@@ -1165,7 +1327,7 @@ export function NotesScreen({
                           disabled={(undoStack[selectedNote.id]?.length ?? 0) === 0}
                           aria-label="Undo edit"
                           title="Undo"
-                          className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                          className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 cursor-pointer"
                           style={{ color: 'var(--text-secondary)' }}
                         >
                           <Undo2 size={15} />
@@ -1176,7 +1338,7 @@ export function NotesScreen({
                           disabled={(redoStack[selectedNote.id]?.length ?? 0) === 0}
                           aria-label="Redo edit"
                           title="Redo"
-                          className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                          className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 cursor-pointer"
                           style={{ color: 'var(--text-secondary)' }}
                         >
                           <Redo2 size={15} />
@@ -1188,7 +1350,7 @@ export function NotesScreen({
                       onClick={() => setShowFindInNote((v) => !v)}
                       aria-label="Find in note"
                       title="Find in note"
-                      className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                      className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                       style={{ color: showFindInNote ? 'var(--primary)' : 'var(--text-secondary)' }}
                     >
                       <Search size={15} />
@@ -1199,7 +1361,7 @@ export function NotesScreen({
                         onClick={() => setShowHistory((s) => !s)}
                         aria-label="Version history"
                         title="Version history"
-                        className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                        className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                         style={{ color: showHistory ? 'var(--notes)' : 'var(--text-secondary)' }}
                       >
                         <History size={15} />
@@ -1210,7 +1372,7 @@ export function NotesScreen({
                       onClick={() => handleFieldUpdate(selectedNote.id, { favorite: !selectedNote.favorite })}
                       aria-label={selectedNote.favorite ? 'Remove favorite' : 'Favorite note'}
                       title={selectedNote.favorite ? 'Favorited' : 'Add to Favorites'}
-                      className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                      className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                       style={{ color: selectedNote.favorite ? 'var(--accent)' : 'var(--text-secondary)' }}
                     >
                       <Star size={15} fill={selectedNote.favorite ? 'currentColor' : 'none'} />
@@ -1219,7 +1381,7 @@ export function NotesScreen({
                       type="button"
                       onClick={() => handleFieldUpdate(selectedNote.id, { pinned: !selectedNote.pinned })}
                       aria-label={selectedNote.pinned ? 'Unpin' : 'Pin'}
-                      className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                      className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                       style={{
                         color: selectedNote.pinned ? 'var(--notes)' : 'var(--text-secondary)',
                         backgroundColor: selectedNote.pinned ? 'var(--notes-tint)' : 'transparent',
@@ -1235,56 +1397,24 @@ export function NotesScreen({
                       }}
                       aria-label="Duplicate note"
                       title="Duplicate note"
-                      className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                      className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                       style={{ color: 'var(--text-secondary)' }}
                     >
                       <Copy size={15} />
                     </button>
 
-                    {/* Export dropdown */}
-                    <div className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setShowExportMenu((v) => !v)}
-                        aria-label="Export note"
-                        title="Export note"
-                        className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-                        style={{ color: showExportMenu ? 'var(--primary)' : 'var(--text-secondary)' }}
-                      >
-                        <Download size={15} />
-                      </button>
-                      {showExportMenu && (
-                        <div
-                          className="absolute right-0 top-9 w-44 rounded-xl border border-[var(--border-strong)] p-1 shadow-xl z-30"
-                          style={{ backgroundColor: 'var(--surface)' }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleExportMd(selectedNote)}
-                            className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium hover:bg-[var(--surface-raised)] flex items-center gap-2 cursor-pointer"
-                          >
-                            <Download size={13} />
-                            Markdown (.md)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleExportTxt(selectedNote)}
-                            className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium hover:bg-[var(--surface-raised)] flex items-center gap-2 cursor-pointer"
-                          >
-                            <FileText size={13} />
-                            Plain text (.txt)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyMarkdown(selectedNote)}
-                            className="w-full text-left px-3 py-2 rounded-lg text-xs font-medium hover:bg-[var(--surface-raised)] flex items-center gap-2 cursor-pointer"
-                          >
-                            <Copy size={13} />
-                            Copy Markdown
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                    {/* Export dropdown trigger */}
+                    <button
+                      type="button"
+                      onClick={() => setShowExportMenu((v) => !v)}
+                      aria-label="Export note"
+                      aria-expanded={showExportMenu}
+                      title="Export note"
+                      className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                      style={{ color: showExportMenu ? 'var(--primary)' : 'var(--text-secondary)' }}
+                    >
+                      <Download size={15} />
+                    </button>
 
                     {selectedNote.trashedAt ? (
                       <>
@@ -1297,7 +1427,7 @@ export function NotesScreen({
                           }}
                           aria-label="Restore note"
                           title="Restore from trash"
-                          className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--primary-tint)] cursor-pointer"
+                          className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-[var(--primary-tint)] cursor-pointer"
                           style={{ color: 'var(--primary)' }}
                         >
                           <RotateCcw size={15} />
@@ -1313,7 +1443,7 @@ export function NotesScreen({
                           }
                           aria-label="Delete permanently"
                           title="Delete permanently"
-                          className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--error-soft)] cursor-pointer"
+                          className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-[var(--error-soft)] cursor-pointer"
                           style={{ color: 'var(--error)' }}
                         >
                           <Trash2 size={15} />
@@ -1330,7 +1460,7 @@ export function NotesScreen({
                           }}
                           aria-label={selectedNote.archived ? 'Unarchive note' : 'Archive note'}
                           title={selectedNote.archived ? 'Unarchive' : 'Archive'}
-                          className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                          className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                           style={{ color: 'var(--text-secondary)' }}
                         >
                           <Archive size={15} />
@@ -1344,7 +1474,7 @@ export function NotesScreen({
                           }}
                           aria-label="Move note to trash"
                           title="Move to trash"
-                          className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--error-soft)] cursor-pointer"
+                          className="focus-ring w-9 h-9 shrink-0 rounded-full flex items-center justify-center hover:bg-[var(--error-soft)] cursor-pointer"
                           style={{ color: 'var(--error)' }}
                         >
                           <Trash2 size={15} />
@@ -1353,6 +1483,48 @@ export function NotesScreen({
                     )}
                   </div>
                 </div>
+
+                {/* Unclipped inline export menu bar */}
+                {showExportMenu && (
+                  <div
+                    className="flex flex-wrap items-center gap-2 p-2.5 rounded-[14px] border border-[var(--border-strong)] animate-screen-in"
+                    style={{ backgroundColor: 'var(--surface)' }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleExportMd(selectedNote)}
+                      className="focus-ring min-h-[38px] px-3 rounded-[10px] text-xs font-semibold hover:bg-[var(--surface-raised)] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download size={13} />
+                      Markdown (.md)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExportTxt(selectedNote)}
+                      className="focus-ring min-h-[38px] px-3 rounded-[10px] text-xs font-semibold hover:bg-[var(--surface-raised)] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <FileText size={13} />
+                      Plain text (.txt)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyMarkdown(selectedNote)}
+                      className="focus-ring min-h-[38px] px-3 rounded-[10px] text-xs font-semibold hover:bg-[var(--surface-raised)] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Copy size={13} />
+                      Copy Markdown
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowExportMenu(false)}
+                      aria-label="Close export options"
+                      className="focus-ring ml-auto w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--surface-raised)] cursor-pointer"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
 
                 {/* Rename backlink update banner */}
                 {renameHint && renameHint.noteId === selectedNote.id && (
@@ -1611,7 +1783,7 @@ export function NotesScreen({
 
                 {editorMode === 'edit' ? (
                   <div className="space-y-2">
-                    <div className="flex items-center gap-0.5 py-1.5 border-y border-[var(--border)] flex-wrap">
+                    <div className="flex items-center gap-0.5 py-1.5 border-y border-[var(--border)] flex-nowrap overflow-x-auto">
                       <button
                         type="button"
                         onClick={() => insertSnippet('## ')}
@@ -1933,14 +2105,16 @@ export function NotesScreen({
       {/* Templates Modal (all 8 templates) */}
       {templatesOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-screen-in"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm motion-modal-backdrop"
+          style={{ backgroundColor: 'var(--scrim)' }}
           role="dialog"
           aria-modal="true"
           aria-label="Note templates"
           onClick={() => setTemplatesOpen(false)}
         >
           <div
-            className="sheet-surface w-full max-w-2xl max-h-[85vh] overflow-y-auto p-5 space-y-4 border border-[var(--border-strong)] shadow-2xl"
+            className="w-full max-w-2xl max-h-[88vh] overflow-y-auto p-5 space-y-4 rounded-t-[24px] sm:rounded-[20px] border border-[var(--border-strong)] motion-sheet-panel sm:motion-modal-panel"
+            style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-elevated)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -1956,7 +2130,7 @@ export function NotesScreen({
                 type="button"
                 onClick={() => setTemplatesOpen(false)}
                 aria-label="Close templates"
-                className="focus-ring w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] cursor-pointer"
+                className="focus-ring motion-press w-10 h-10 rounded-full flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -1999,14 +2173,16 @@ export function NotesScreen({
       {/* Permanent Delete / Empty Trash Confirmation Dialog */}
       {confirmDelete && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-screen-in"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm motion-modal-backdrop"
+          style={{ backgroundColor: 'var(--scrim)' }}
           role="dialog"
           aria-modal="true"
           aria-label="Confirm permanent deletion"
           onClick={() => setConfirmDelete(null)}
         >
           <div
-            className="sheet-surface w-full max-w-sm p-5 space-y-4 border border-[var(--border-strong)] shadow-2xl"
+            className="w-full max-w-sm p-5 space-y-4 rounded-[20px] border border-[var(--border-strong)] motion-modal-panel"
+            style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-elevated)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">

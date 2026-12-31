@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   BellOff,
+  BellRing,
   CheckCircle2,
   Clock,
   Pencil,
@@ -52,6 +53,7 @@ interface RemindersModalProps {
   onCompleteReminder?: (id: string, status: 'completed' | 'dismissed') => void;
   onRestoreReminder?: (id: string) => void;
   onStartFocusFromReminder: (reminder: Reminder) => void;
+  onPreviewReminder?: (reminder: Reminder) => void;
   onOpenHabits?: () => void;
   onOpenPlanner?: () => void;
 }
@@ -81,6 +83,7 @@ export const RemindersModal: React.FC<RemindersModalProps> = ({
   onCompleteReminder,
   onRestoreReminder,
   onStartFocusFromReminder,
+  onPreviewReminder,
   onOpenHabits,
   onOpenPlanner,
 }) => {
@@ -245,40 +248,42 @@ export const RemindersModal: React.FC<RemindersModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-screen-in"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm motion-modal-backdrop"
+      style={{ backgroundColor: 'var(--scrim)' }}
       role="dialog"
       aria-modal="true"
       aria-label="Reminder center"
       onClick={onClose}
     >
       <div
-        className="sheet-surface w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-[var(--border-strong)]"
+        className="w-full max-w-xl max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden rounded-t-[24px] sm:rounded-[20px] border border-[var(--border-strong)] motion-sheet-panel sm:motion-modal-panel"
+        style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-elevated)' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[var(--border)]">
+        <div className="flex items-center justify-between gap-2.5 px-4 sm:px-5 py-3.5 border-b border-[var(--border)]">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-              style={{ backgroundColor: 'var(--primary-soft)', color: 'var(--primary)' }}
+              className="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0"
+              style={{ backgroundColor: 'var(--primary-soft)', color: 'var(--accent)' }}
             >
-              <Bell className="w-4 h-4" />
+              <Bell className="w-4.5 h-4.5" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-lg font-bold text-[var(--text-main)] leading-tight">
+              <h2 className="font-display text-lg font-bold text-[var(--text-main)] leading-tight truncate">
                 Reminder center
               </h2>
               <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                In-app alerts &amp; optional browser notifications while active
+                In-app study alerts while Arthovate is open
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => (formOpen ? (resetForm(), setFormOpen(false)) : openCreate())}
-              className="btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1 cursor-pointer focus-ring"
+              className="btn-primary min-h-[40px] px-3.5 text-xs inline-flex items-center gap-1.5 cursor-pointer focus-ring motion-press"
             >
               {formOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
               <span>{formOpen ? 'Cancel' : 'New'}</span>
@@ -287,7 +292,7 @@ export const RemindersModal: React.FC<RemindersModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close reminders"
-              className="w-9 h-9 rounded-full flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] cursor-pointer focus-ring"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] cursor-pointer focus-ring motion-press"
             >
               <X className="w-4 h-4" />
             </button>
@@ -326,10 +331,14 @@ export const RemindersModal: React.FC<RemindersModalProps> = ({
             </div>
           )}
           {permState === 'unsupported' && (
-            <div className="rounded-2xl px-3.5 py-2.5 border border-[var(--border)] bg-[var(--surface-raised)] text-[11px] text-[var(--text-secondary)]">
-              This browser does not expose system notifications; reminders appear inside the app while open.
+            <div className="rounded-2xl px-3.5 py-2.5 border border-[var(--border)] bg-[var(--surface-raised)] text-[11px] text-[var(--text-secondary)] leading-relaxed">
+              This runtime does not expose browser notifications. Full-screen study alerts appear inside Arthovate while the app is open; background or lock-screen alarms require a native Android notification plugin.
             </div>
           )}
+          <div className="rounded-[14px] px-3.5 py-2 border border-[var(--border)] bg-[var(--surface-raised)]/60 text-[11px] text-[var(--text-secondary)] leading-snug">
+            <strong className="text-[var(--text-main)] font-semibold">How alerts work:</strong>{' '}
+            When a reminder is due while Arthovate is open, a full-screen study reminder overlay appears with Start Focus, Snooze, Reschedule, and Dismiss. Closed-app or lock-screen wake-ups are not yet enabled in this web build.
+          </div>
 
           {/* Create / Edit form */}
           {formOpen && (
@@ -674,8 +683,8 @@ export const RemindersModal: React.FC<RemindersModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onStartFocusFromReminder(r)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold cursor-pointer focus-ring"
-                            style={{ backgroundColor: 'var(--primary-tint)', color: 'var(--primary)' }}
+                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-semibold cursor-pointer focus-ring motion-press"
+                            style={{ backgroundColor: 'var(--primary-tint)', color: 'var(--accent)' }}
                           >
                             <Play className="w-3 h-3" />
                             Focus
@@ -684,7 +693,7 @@ export const RemindersModal: React.FC<RemindersModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setSnoozePickerId(snoozePickerId === r.id ? null : r.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium text-[var(--text-secondary)] bg-[var(--surface-raised)] hover:text-[var(--text-main)] cursor-pointer focus-ring"
+                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-medium text-[var(--text-secondary)] bg-[var(--surface-raised)] hover:text-[var(--text-main)] cursor-pointer focus-ring motion-press"
                           >
                             <Clock className="w-3 h-3" />
                             Snooze
@@ -694,10 +703,22 @@ export const RemindersModal: React.FC<RemindersModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onCompleteReminder(r.id, 'completed')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium text-[var(--habits)] bg-[var(--habits-tint)] cursor-pointer focus-ring"
+                              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-medium text-[var(--habits)] bg-[var(--habits-tint)] cursor-pointer focus-ring motion-press"
                             >
                               <CheckCircle2 className="w-3 h-3" />
                               Done
+                            </button>
+                          )}
+
+                          {onPreviewReminder && (
+                            <button
+                              type="button"
+                              onClick={() => onPreviewReminder(r)}
+                              aria-label={`Preview study alert for ${r.title}`}
+                              title="Preview alert screen"
+                              className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[var(--accent)] hover:bg-[var(--primary-tint)] cursor-pointer focus-ring motion-press"
+                            >
+                              <BellRing className="w-3.5 h-3.5" />
                             </button>
                           )}
 
@@ -705,7 +726,7 @@ export const RemindersModal: React.FC<RemindersModalProps> = ({
                             type="button"
                             onClick={() => openEdit(r)}
                             aria-label={`Edit ${r.title}`}
-                            className="inline-flex items-center justify-center w-7 h-7 rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] cursor-pointer focus-ring"
+                            className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] cursor-pointer focus-ring motion-press"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -715,7 +736,7 @@ export const RemindersModal: React.FC<RemindersModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onRestoreReminder(r.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold bg-[var(--surface-raised)] text-[var(--text-main)] cursor-pointer focus-ring"
+                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-semibold bg-[var(--surface-raised)] text-[var(--text-main)] cursor-pointer focus-ring motion-press"
                           >
                             <RotateCcw className="w-3 h-3" />
                             Restore
@@ -727,7 +748,7 @@ export const RemindersModal: React.FC<RemindersModalProps> = ({
                         type="button"
                         onClick={() => onDeleteReminder(r.id)}
                         aria-label={`Delete ${r.title}`}
-                        className="ml-auto inline-flex items-center justify-center w-7 h-7 rounded-full text-[var(--text-secondary)] hover:text-[var(--error)] hover:bg-[var(--error-soft)] cursor-pointer focus-ring"
+                        className="ml-auto inline-flex items-center justify-center w-9 h-9 rounded-full text-[var(--text-secondary)] hover:text-[var(--error)] hover:bg-[var(--error-soft)] cursor-pointer focus-ring motion-press"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

@@ -189,8 +189,8 @@ export const NotesGraphCanvas: React.FC<NotesGraphCanvasProps> = ({
             className="rounded-[22px] overflow-hidden border border-[var(--border)] touch-none"
             style={{
               background: isDark
-                ? 'radial-gradient(circle at 50% 40%, #24213A 0%, #10121C 100%)'
-                : 'radial-gradient(circle at 50% 40%, #FDF2F5 0%, #F4F2FA 100%)',
+                ? 'radial-gradient(circle at 50% 40%, #1E1A2B 0%, #0B0912 100%)'
+                : 'radial-gradient(circle at 50% 40%, #EEE9FC 0%, #F7F5FC 100%)',
             }}
           >
             <svg
@@ -236,7 +236,7 @@ export const NotesGraphCanvas: React.FC<NotesGraphCanvasProps> = ({
                       ? noteColorDot(node.note.color)
                       : (node.note.subjectId
                           ? subjectMap.get(node.note.subjectId)?.accentColor
-                          : undefined) ?? '#7664D8';
+                          : undefined) ?? '#7655E0';
                   const isNeighbor =
                     hoveredIdx === null ||
                     hoveredIdx === idx ||
@@ -271,7 +271,7 @@ export const NotesGraphCanvas: React.FC<NotesGraphCanvasProps> = ({
                           x={cx}
                           y={cy + r + 14}
                           textAnchor="middle"
-                          fill={isDark ? '#ECEDF5' : '#1E2030'}
+                          fill={isDark ? '#F4F1FA' : '#1B1726'}
                           fontSize="10.5"
                           fontWeight="600"
                           fontFamily="DM Sans, sans-serif"

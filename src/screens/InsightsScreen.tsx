@@ -13,8 +13,9 @@ import {
   Download,
   Trash2,
   History,
-  CheckCircle2,
   Award,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type { FocusSession, Habit, Subject, Task } from '../types';
 import {
@@ -58,7 +59,7 @@ interface InsightsScreenProps {
 
 type RangeMode = 'day' | 'week' | 'month' | 'year';
 
-const DONUT_COLORS = ['#7664D8', '#A99AF5', '#7AD6B3', '#E6C782', '#9AC6F0', '#F2A8BE'];
+const DONUT_COLORS = ['#7655E0', '#B3A0FF', '#5FBF91', '#E8B45A', '#8EC0F0', '#EFA3BA'];
 
 const STUDY_MILESTONES = [
   { id: 'first', label: 'First focus', minMinutes: 1 },
@@ -91,6 +92,9 @@ export function InsightsScreen({
   const [manualSubjectId, setManualSubjectId] = useState(subjects[0]?.id ?? '');
   const [manualDate, setManualDate] = useState(getTodayStr());
   const [manualHour, setManualHour] = useState(new Date().getHours());
+  const [heatmapOpen, setHeatmapOpen] = useState(false);
+  const [habitCalOpen, setHabitCalOpen] = useState(false);
+  const [milestonesOpen, setMilestonesOpen] = useState(false);
 
   const todayStr = getTodayStr();
   const windowLength = range === 'day' ? 1 : range === 'week' ? 7 : range === 'month' ? 30 : 365;
@@ -448,28 +452,22 @@ export function InsightsScreen({
         ))}
       </div>
 
-      {/* Real Task & Consistency Summary Strip */}
-      <SoftCard className="p-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <IconTile icon={CheckCircle2} tone="mint" size="sm" />
-          <div>
-            <div className="text-xs font-medium text-[var(--text-secondary)]">Tasks completed ({range})</div>
-            <div className="font-display text-xl font-bold tabular-nums">{completedTasksInWindow}</div>
-          </div>
-        </div>
-        <div className="flex items-center gap-6 text-xs tabular-nums text-[var(--text-secondary)]">
-          <div>
-            <div className="font-medium">Consistency</div>
-            <div className="text-base font-bold text-[var(--text-main)]">{consistencyPct}%</div>
-          </div>
-          <div>
-            <div className="font-medium">Lifetime focus</div>
-            <div className="text-base font-bold tabular-nums" style={{ color: 'var(--accent)' }}>
-              {formatDurationCompact(totalAllTimeMinutes)}
-            </div>
-          </div>
-        </div>
-      </SoftCard>
+      {/* Compact single-line real summary (replaces redundant extra card) */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-xs tabular-nums"
+        style={{ color: 'var(--text-secondary)' }}
+      >
+        <span>
+          <strong className="font-semibold text-[var(--text-main)]">{completedTasksInWindow}</strong> tasks done ·{' '}
+          <strong className="font-semibold text-[var(--text-main)]">{consistencyPct}%</strong> consistency
+        </span>
+        <span>
+          Lifetime:{' '}
+          <strong className="font-semibold" style={{ color: 'var(--accent)' }}>
+            {formatDurationCompact(totalAllTimeMinutes)}
+          </strong>
+        </span>
+      </div>
 
       {/* Animated Bar Chart */}
       <SoftCard className="space-y-4">
@@ -671,173 +669,218 @@ export function InsightsScreen({
           )}
         </SoftCard>
 
-        {/* Hourly Focus Heatmap */}
+        {/* Hourly Focus Heatmap (collapsible secondary detail) */}
         <SoftCard className="space-y-4">
-          <div className="flex items-center gap-3">
-            <IconTile icon={Flame} tone="amber" size="sm" />
-            <div>
-              <h2 className="font-display text-lg font-bold">Hourly heatmap</h2>
-              <p className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                {activeHeatBlock
-                  ? `${activeHeatBlock.fullLabel}: ${activeHeatBlock.minutes} min across ${activeHeatBlock.count} ${activeHeatBlock.count === 1 ? 'session' : 'sessions'}`
-                  : 'Tap any 2-hour block to see session details'}
-              </p>
+          <button
+            type="button"
+            onClick={() => setHeatmapOpen((v) => !v)}
+            aria-expanded={heatmapOpen}
+            className="focus-ring w-full flex items-center justify-between gap-3 text-left rounded-xl cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <IconTile icon={Flame} tone="amber" size="sm" />
+              <div className="min-w-0">
+                <h2 className="font-display text-lg font-bold">Hourly heatmap</h2>
+                <p className="text-xs tabular-nums truncate" style={{ color: 'var(--text-secondary)' }}>
+                  {activeHeatBlock
+                    ? `${activeHeatBlock.fullLabel}: ${activeHeatBlock.minutes} min · ${activeHeatBlock.count} ${activeHeatBlock.count === 1 ? 'session' : 'sessions'}`
+                    : bestHour
+                      ? `Peak window around ${bestHour}`
+                      : 'Tap to inspect 2-hour study blocks'}
+                </p>
+              </div>
             </div>
-          </div>
+            <span
+              className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-[var(--surface-raised)]"
+              style={{ color: 'var(--text-secondary)' }}
+              aria-hidden="true"
+            >
+              {heatmapOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+            </span>
+          </button>
 
-          <div className="grid grid-cols-4 sm:grid-cols-6 gap-2.5 pt-1">
-            {hourlyHeatmap.map((b) => {
-              const ratio = b.minutes > 0 ? b.minutes / maxHeat : 0;
-              const isStrong = ratio > 0.52;
-              const active = activeHeatHour === b.hour;
-              return (
-                <button
-                  key={b.hour}
-                  type="button"
-                  onClick={() => setActiveHeatHour(active ? null : b.hour)}
-                  className="focus-ring space-y-1.5 text-center rounded-[14px] cursor-pointer"
-                >
-                  <div
-                    className="h-12 rounded-[14px] flex items-center justify-center text-[11px] font-bold tabular-nums transition-all border"
-                    style={{
-                      borderColor: active ? 'var(--accent)' : 'var(--border)',
-                      backgroundColor:
-                        b.minutes > 0
-                          ? `color-mix(in srgb, var(--primary) ${Math.round(22 + ratio * 78)}%, var(--surface))`
-                          : 'var(--surface-raised)',
-                      color: isStrong ? 'var(--on-primary)' : 'var(--text-main)',
-                    }}
-                  >
-                    {b.minutes > 0 ? `${b.minutes}m` : '—'}
-                  </div>
-                  <div className="text-[11px] font-medium tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                    {b.label}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </SoftCard>
-      </div>
-
-      {/* Habit Calendar & Consistency */}
-      <SoftCard className="space-y-5">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3">
-            <IconTile icon={CalendarDays} tone="mint" size="sm" />
-            <div>
-              <h2 className="font-display text-lg font-bold">Habit calendar</h2>
-              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                Last 28 days of completed daily habits
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {habits.length === 0 ? (
-          <div className="py-6 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>
-            Add habits from Today → Quick access to see your calendar fill in.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <div className="grid grid-cols-7 gap-2">
-              {habitCalendar.map((cell) => {
-                const bg =
-                  cell.scheduled === 0 || cell.completed === 0
-                    ? 'var(--surface-raised)'
-                    : cell.ratio >= 1
-                      ? 'var(--habits)'
-                      : 'var(--habits-tint)';
-                const color =
-                  cell.ratio >= 1 && cell.scheduled > 0
-                    ? '#FFFFFF'
-                    : cell.completed > 0
-                      ? 'var(--habits)'
-                      : 'var(--text-secondary)';
+          {heatmapOpen && (
+            <div className="grid grid-cols-4 sm:grid-cols-6 gap-2.5 pt-1 animate-screen-in">
+              {hourlyHeatmap.map((b) => {
+                const ratio = b.minutes > 0 ? b.minutes / maxHeat : 0;
+                const isStrong = ratio > 0.52;
+                const active = activeHeatHour === b.hour;
                 return (
-                  <div
-                    key={cell.date}
-                    title={`${cell.date}: ${cell.completed}/${cell.scheduled} habits done`}
-                    className="h-11 rounded-[12px] flex flex-col items-center justify-center text-xs font-bold tabular-nums border border-[var(--border)]"
-                    style={{ backgroundColor: bg, color }}
+                  <button
+                    key={b.hour}
+                    type="button"
+                    onClick={() => setActiveHeatHour(active ? null : b.hour)}
+                    className="focus-ring space-y-1.5 text-center rounded-[14px] cursor-pointer"
                   >
-                    <span>{cell.day}</span>
-                  </div>
+                    <div
+                      className="h-12 rounded-[14px] flex items-center justify-center text-[11px] font-bold tabular-nums transition-all border"
+                      style={{
+                        borderColor: active ? 'var(--accent)' : 'var(--border)',
+                        backgroundColor:
+                          b.minutes > 0
+                            ? `color-mix(in srgb, var(--primary) ${Math.round(22 + ratio * 78)}%, var(--surface))`
+                            : 'var(--surface-raised)',
+                        color: isStrong ? 'var(--on-primary)' : 'var(--text-main)',
+                      }}
+                    >
+                      {b.minutes > 0 ? `${b.minutes}m` : '—'}
+                    </div>
+                    <div className="text-[11px] font-medium tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                      {b.label}
+                    </div>
+                  </button>
                 );
               })}
             </div>
+          )}
+        </SoftCard>
+      </div>
 
-            <div className="space-y-3.5">
-              {habitStats.map(({ habit, scheduledDays, completedDays, pct }) => (
-                <div key={habit.id} className="space-y-1.5">
-                  <div className="flex justify-between text-sm gap-2">
-                    <span className="font-semibold truncate">{habit.title}</span>
-                    <span className="text-xs tabular-nums shrink-0" style={{ color: 'var(--text-secondary)' }}>
-                      {completedDays}/{scheduledDays} · {pct}%
-                    </span>
-                  </div>
-                  <div
-                    className="h-2.5 rounded-full overflow-hidden"
-                    style={{ backgroundColor: 'var(--habits-tint)' }}
-                  >
-                    <div
-                      className="h-full rounded-full transition-all duration-500 ease-out"
-                      style={{
-                        width: `${pct}%`,
-                        backgroundColor: 'var(--habits)',
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </SoftCard>
-
-      {/* Study Milestones (driven by real lifetime focus minutes) */}
+      {/* Habit Calendar & Consistency (collapsible secondary detail) */}
       <SoftCard className="space-y-4">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3">
-            <IconTile icon={Award} tone="purple" size="sm" />
-            <div>
-              <h2 className="font-display text-lg font-bold">Study milestones</h2>
-              <p className="text-xs text-[var(--text-secondary)]">
-                {formatDurationCompact(totalAllTimeMinutes)} total focus logged · unlocked from saved sessions
+        <button
+          type="button"
+          onClick={() => setHabitCalOpen((v) => !v)}
+          aria-expanded={habitCalOpen}
+          className="focus-ring w-full flex items-center justify-between gap-3 text-left rounded-xl cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <IconTile icon={CalendarDays} tone="mint" size="sm" />
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-bold">Habit calendar</h2>
+              <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
+                {habits.length === 0
+                  ? 'No habits tracked yet'
+                  : `Last 28 days · ${habits.length} ${habits.length === 1 ? 'habit' : 'habits'} tracked`}
               </p>
             </div>
           </div>
-          <span className="text-xs font-semibold tabular-nums" style={{ color: 'var(--accent)' }}>
-            {unlockedMilestonesCount} / {STUDY_MILESTONES.length} unlocked
+          <span
+            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-[var(--surface-raised)]"
+            style={{ color: 'var(--text-secondary)' }}
+            aria-hidden="true"
+          >
+            {habitCalOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
           </span>
-        </div>
+        </button>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          {STUDY_MILESTONES.map((ms) => {
-            const unlocked = totalAllTimeMinutes >= ms.minMinutes;
-            return (
-              <div
-                key={ms.id}
-                className="p-3 rounded-2xl border text-center transition"
-                style={{
-                  backgroundColor: unlocked ? 'var(--primary-tint)' : 'transparent',
-                  borderColor: unlocked ? 'var(--primary)' : 'var(--border)',
-                  opacity: unlocked ? 1 : 0.55,
-                }}
-              >
-                <div
-                  className="text-xs font-bold tabular-nums"
-                  style={{ color: unlocked ? 'var(--accent)' : 'var(--text-secondary)' }}
-                >
-                  {ms.label}
-                </div>
-                <div className="text-[10px] text-[var(--text-secondary)] mt-1">
-                  {unlocked ? 'Achieved' : 'Locked'}
-                </div>
+        {habitCalOpen && (
+          habits.length === 0 ? (
+            <div className="py-4 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>
+              Add habits from Today → Quick access to see your calendar fill in.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start pt-1 animate-screen-in">
+              <div className="grid grid-cols-7 gap-2">
+                {habitCalendar.map((cell) => {
+                  const bg =
+                    cell.scheduled === 0 || cell.completed === 0
+                      ? 'var(--surface-raised)'
+                      : cell.ratio >= 1
+                        ? 'var(--habits)'
+                        : 'var(--habits-tint)';
+                  const color =
+                    cell.ratio >= 1 && cell.scheduled > 0
+                      ? '#FFFFFF'
+                      : cell.completed > 0
+                        ? 'var(--habits)'
+                        : 'var(--text-secondary)';
+                  return (
+                    <div
+                      key={cell.date}
+                      title={`${cell.date}: ${cell.completed}/${cell.scheduled} habits done`}
+                      className="h-10 rounded-[10px] flex flex-col items-center justify-center text-xs font-bold tabular-nums border border-[var(--border)]"
+                      style={{ backgroundColor: bg, color }}
+                    >
+                      <span>{cell.day}</span>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
-        </div>
+
+              <div className="space-y-3.5">
+                {habitStats.map(({ habit, scheduledDays, completedDays, pct }) => (
+                  <div key={habit.id} className="space-y-1.5">
+                    <div className="flex justify-between text-sm gap-2">
+                      <span className="font-semibold truncate">{habit.title}</span>
+                      <span className="text-xs tabular-nums shrink-0" style={{ color: 'var(--text-secondary)' }}>
+                        {completedDays}/{scheduledDays} · {pct}%
+                      </span>
+                    </div>
+                    <div
+                      className="h-2.5 rounded-full overflow-hidden"
+                      style={{ backgroundColor: 'var(--habits-tint)' }}
+                    >
+                      <div
+                        className="h-full rounded-full transition-all duration-500 ease-out"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor: 'var(--habits)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )
+        )}
+      </SoftCard>
+
+      {/* Study Milestones (collapsible secondary detail, driven by real lifetime focus minutes) */}
+      <SoftCard className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setMilestonesOpen((v) => !v)}
+          aria-expanded={milestonesOpen}
+          className="focus-ring w-full flex items-center justify-between gap-3 text-left rounded-xl cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <IconTile icon={Award} tone="purple" size="sm" />
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-bold">Study milestones</h2>
+              <p className="text-xs tabular-nums truncate text-[var(--text-secondary)]">
+                {unlockedMilestonesCount} / {STUDY_MILESTONES.length} unlocked · {formatDurationCompact(totalAllTimeMinutes)} lifetime
+              </p>
+            </div>
+          </div>
+          <span
+            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-[var(--surface-raised)]"
+            style={{ color: 'var(--text-secondary)' }}
+            aria-hidden="true"
+          >
+            {milestonesOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+          </span>
+        </button>
+
+        {milestonesOpen && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1 animate-screen-in">
+            {STUDY_MILESTONES.map((ms) => {
+              const unlocked = totalAllTimeMinutes >= ms.minMinutes;
+              return (
+                <div
+                  key={ms.id}
+                  className="p-3 rounded-[16px] border text-center transition"
+                  style={{
+                    backgroundColor: unlocked ? 'var(--primary-tint)' : 'transparent',
+                    borderColor: unlocked ? 'var(--primary)' : 'var(--border)',
+                    opacity: unlocked ? 1 : 0.55,
+                  }}
+                >
+                  <div
+                    className="text-xs font-bold tabular-nums"
+                    style={{ color: unlocked ? 'var(--accent)' : 'var(--text-secondary)' }}
+                  >
+                    {ms.label}
+                  </div>
+                  <div className="text-[10px] text-[var(--text-secondary)] mt-1">
+                    {unlocked ? 'Achieved' : 'Locked'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </SoftCard>
 
       {/* Recent Sessions History */}
@@ -881,10 +924,10 @@ export function InsightsScreen({
                       type="button"
                       onClick={() => onRemoveSession(s.id)}
                       aria-label={`Delete session ${s.goal || s.tag}`}
-                      className="focus-ring w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--error-soft)] cursor-pointer"
+                      className="focus-ring motion-press w-10 h-10 rounded-full flex items-center justify-center hover:bg-[var(--error-soft)] cursor-pointer"
                       style={{ color: 'var(--text-secondary)' }}
                     >
-                      <Trash2 size={14} />
+                      <Trash2 size={15} />
                     </button>
                   </div>
                 </div>
@@ -897,15 +940,16 @@ export function InsightsScreen({
       {/* Manual Log Modal */}
       {logOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center backdrop-blur-[2px] p-0 sm:p-4 motion-modal-backdrop"
+          style={{ backgroundColor: 'var(--scrim)' }}
           role="dialog"
           aria-modal="true"
           aria-label="Log a past session"
           onClick={() => setLogOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-[28px] p-6 space-y-5 border border-[var(--border)] animate-screen-in"
-            style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-soft)' }}
+            className="w-full max-w-md rounded-t-[24px] sm:rounded-[20px] p-5 sm:p-6 space-y-5 border border-[var(--border-strong)] motion-sheet-panel sm:motion-modal-panel"
+            style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-elevated)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

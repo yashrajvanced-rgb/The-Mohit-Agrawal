@@ -63,17 +63,28 @@ export function SessionCompletionModal({
   if (savedSessionSummary) {
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-screen-in"
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm motion-modal-backdrop"
+        style={{ backgroundColor: 'var(--scrim)' }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="session-saved-title"
       >
         <div
-          className="w-full max-w-md rounded-[28px] p-6 border border-[var(--border-strong)] shadow-2xl space-y-5 text-center"
-          style={{ backgroundColor: 'var(--surface)' }}
+          className="w-full max-w-md rounded-[24px] p-6 border border-[var(--border-strong)] space-y-5 text-center motion-modal-panel"
+          style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-elevated)' }}
         >
-          <div className="mx-auto w-14 h-14 rounded-2xl flex items-center justify-center bg-[var(--primary-soft)] text-[var(--primary)]">
-            <CheckCircle2 size={28} strokeWidth={2.2} />
+          <div className="relative mx-auto w-14 h-14 flex items-center justify-center">
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 rounded-full motion-forest-glow"
+              style={{ backgroundColor: 'var(--forest)', opacity: 0.45 }}
+            />
+            <div
+              className="relative w-14 h-14 rounded-2xl flex items-center justify-center"
+              style={{ backgroundColor: 'var(--forest-deep)', color: 'var(--forest)' }}
+            >
+              <CheckCircle2 size={28} strokeWidth={2.2} />
+            </div>
           </div>
 
           <div className="space-y-1">
@@ -143,14 +154,15 @@ export function SessionCompletionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-screen-in"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm motion-modal-backdrop"
+      style={{ backgroundColor: 'var(--scrim)' }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="session-complete-title"
     >
       <div
-        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-[28px] p-5 sm:p-6 border border-[var(--border-strong)] shadow-2xl space-y-5"
-        style={{ backgroundColor: 'var(--surface)' }}
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-[24px] p-5 sm:p-6 border border-[var(--border-strong)] space-y-5 motion-modal-panel"
+        style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-elevated)' }}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -300,7 +312,8 @@ export function SessionCompletionModal({
               <button
                 type="button"
                 onClick={onDiscard}
-                className="focus-ring flex-1 min-h-[38px] rounded-full text-xs font-semibold bg-[#B33A4B] text-white cursor-pointer"
+                className="focus-ring flex-1 min-h-[42px] rounded-[14px] text-xs font-semibold text-white cursor-pointer"
+                style={{ backgroundColor: 'var(--error)' }}
               >
                 Discard session
               </button>

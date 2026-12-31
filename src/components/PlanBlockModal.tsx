@@ -251,7 +251,8 @@ export function PlanBlockModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-sm p-0 sm:p-4 animate-screen-in"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center backdrop-blur-sm p-0 sm:p-4 motion-modal-backdrop"
+      style={{ backgroundColor: 'var(--scrim)' }}
       role="dialog"
       aria-modal="true"
       aria-label={editingTask ? 'Edit schedule block' : 'New schedule block'}
@@ -686,7 +687,8 @@ export function PlanBlockModal({
                     onDelete(editingTask, 'series', dateStr);
                     onClose();
                   }}
-                  className="focus-ring flex-1 min-h-[38px] px-3 rounded-full text-xs font-semibold bg-[#B33A4B] text-white cursor-pointer"
+                  className="focus-ring flex-1 min-h-[42px] px-3 rounded-[14px] text-xs font-semibold text-white cursor-pointer"
+                  style={{ backgroundColor: 'var(--error)' }}
                 >
                   {isRecurringEdit ? 'Entire series' : 'Delete block'}
                 </button>

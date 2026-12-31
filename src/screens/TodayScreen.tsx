@@ -466,35 +466,48 @@ export function TodayScreen({
       </div>
 
       {/* Foreground stacked sections */}
-      <div className="relative z-10 max-w-4xl mx-auto space-y-6">
-        {/* 2. DM Sans "Today" (34px bold), date below, purple square + button & white menu button */}
-        <header className="flex items-start justify-between gap-4 pt-1">
-          <div className="min-w-0">
+      <div className="relative z-10 max-w-4xl mx-auto space-y-5">
+        {/* 2. DM Sans "Today" (32px bold on phone, 34px on sm+), balanced action row at 360px */}
+        <header className="flex items-start justify-between gap-3 pt-1">
+          <div className="min-w-0 flex-1">
             <h1
-              className="font-display font-bold tracking-[-0.025em] leading-[40px]"
-              style={{ fontSize: '34px', color: 'var(--text-main)' }}
+              className="font-display font-bold tracking-[-0.025em] leading-[38px] text-[30px] sm:text-[34px] sm:leading-[40px]"
+              style={{ color: 'var(--text-main)' }}
             >
               Today
             </h1>
             <p
-              className="text-[14px] font-medium mt-0.5 leading-snug truncate"
+              className="text-[13px] sm:text-[14px] font-medium mt-0.5 leading-snug truncate"
               style={{ color: 'var(--text-secondary)' }}
             >
               {greetingLabel} · {headerDateLabel}
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 pt-0.5 relative" ref={menuRef}>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 pt-0.5 relative" ref={menuRef}>
+            <button
+              type="button"
+              onClick={() => onOpenIntelligence('overview')}
+              aria-label="Open Study Assistant (offline)"
+              title="Study Assistant · Offline"
+              className="hidden sm:flex focus-ring motion-press w-11 h-11 rounded-[14px] items-center justify-center border border-[var(--border)] cursor-pointer"
+              style={{
+                backgroundColor: 'var(--surface)',
+                color: 'var(--accent)',
+              }}
+            >
+              <Sparkles size={19} strokeWidth={2.1} />
+            </button>
+
             <button
               type="button"
               onClick={onOpenSettings}
               aria-label={`Profile and settings for ${displayName}`}
               title={`${displayName} · Profile & Settings`}
-              className="focus-ring motion-press w-[44px] h-[44px] rounded-[14px] flex items-center justify-center text-sm font-bold border border-[var(--border)] cursor-pointer"
+              className="hidden sm:flex focus-ring motion-press w-11 h-11 rounded-[14px] items-center justify-center text-sm font-bold border border-[var(--border)] cursor-pointer"
               style={{
                 backgroundColor: 'var(--surface)',
                 color: 'var(--accent)',
-                boxShadow: 'var(--shadow-card)',
               }}
             >
               {initials}
@@ -505,11 +518,10 @@ export function TodayScreen({
               onClick={onOpenReminders}
               aria-label="Open reminders and notifications"
               title="Reminders"
-              className="focus-ring motion-press relative w-[44px] h-[44px] rounded-[14px] flex items-center justify-center border border-[var(--border)] cursor-pointer"
+              className="focus-ring motion-press relative w-11 h-11 rounded-[14px] flex items-center justify-center border border-[var(--border)] cursor-pointer"
               style={{
                 backgroundColor: 'var(--surface)',
                 color: 'var(--text-main)',
-                boxShadow: 'var(--shadow-card)',
               }}
             >
               <Bell size={19} strokeWidth={2.1} />
@@ -526,14 +538,13 @@ export function TodayScreen({
               type="button"
               onClick={() => onOpenQuickAdd('task')}
               aria-label="Add task"
-              className="focus-ring motion-press w-[48px] h-[48px] rounded-[15px] flex items-center justify-center cursor-pointer"
+              className="focus-ring motion-press w-11 h-11 rounded-[14px] flex items-center justify-center cursor-pointer"
               style={{
                 backgroundColor: 'var(--primary)',
                 color: 'var(--on-primary)',
-                boxShadow: 'var(--primary-glow)',
               }}
             >
-              <Plus size={23} strokeWidth={2.4} />
+              <Plus size={21} strokeWidth={2.4} />
             </button>
 
             <button
@@ -541,24 +552,47 @@ export function TodayScreen({
               onClick={() => setMenuOpen((o) => !o)}
               aria-label="Open menu"
               aria-expanded={menuOpen}
-              className="focus-ring motion-press w-[48px] h-[48px] rounded-[15px] flex items-center justify-center border border-[var(--border)] cursor-pointer"
+              className="focus-ring motion-press w-11 h-11 rounded-[14px] flex items-center justify-center border border-[var(--border)] cursor-pointer"
               style={{
                 backgroundColor: 'var(--surface)',
                 color: 'var(--text-main)',
-                boxShadow: 'var(--shadow-card)',
               }}
             >
-              <Menu size={21} strokeWidth={2.2} />
+              <Menu size={20} strokeWidth={2.2} />
             </button>
 
             {menuOpen && (
               <div
-                className="absolute right-0 top-[60px] w-56 rounded-[20px] p-2 border border-[var(--border)] z-50 animate-screen-in"
+                className="absolute right-0 top-[54px] w-60 rounded-[20px] p-2 border border-[var(--border-strong)] z-50 animate-screen-in"
                 style={{
                   backgroundColor: 'var(--surface)',
-                  boxShadow: 'var(--shadow-soft)',
+                  boxShadow: 'var(--shadow-elevated)',
                 }}
               >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenSettings();
+                  }}
+                  className="focus-ring w-full min-h-[48px] px-3 rounded-[14px] flex items-center gap-3 text-left hover:bg-[var(--surface-raised)] mb-1 cursor-pointer"
+                >
+                  <span
+                    className="w-8 h-8 rounded-[10px] flex items-center justify-center text-xs font-bold shrink-0"
+                    style={{ backgroundColor: 'var(--primary-tint)', color: 'var(--accent)' }}
+                  >
+                    {initials}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold truncate text-[var(--text-main)]">
+                      {displayName}
+                    </span>
+                    <span className="block text-[11px] text-[var(--text-secondary)]">
+                      Profile &amp; Settings
+                    </span>
+                  </span>
+                </button>
+                <div className="my-1 border-t border-[var(--border)]" />
                 <button
                   type="button"
                   onClick={() => {
@@ -640,62 +674,49 @@ export function TodayScreen({
                   )}
                   {theme === 'dark' ? 'Switch to light' : 'Switch to dark'}
                 </button>
-                <div className="my-1 border-t border-[var(--border)]" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenSettings();
-                  }}
-                  className="focus-ring w-full min-h-[44px] px-3 rounded-[12px] flex items-center gap-3 text-sm font-medium hover:bg-[var(--surface-raised)]"
-                >
-                  <SettingsIcon size={17} style={{ color: 'var(--text-secondary)' }} />
-                  Settings
-                </button>
               </div>
             )}
           </div>
         </header>
 
-        {/* 3. Restored original purple scenic hero card (artwork is decorative, only pills are interactive) */}
+        {/* 3. Dusk forest-pathway scenic hero card */}
         <section
-          className="relative rounded-[28px] overflow-hidden min-h-[224px] flex flex-col justify-between p-6"
+          className="relative rounded-[20px] overflow-hidden min-h-[224px] flex flex-col justify-between p-6 border border-white/10"
           style={{
             backgroundColor: 'var(--hero-sky-b)',
-            boxShadow: '0 18px 42px -16px rgba(24, 18, 56, 0.65)',
           }}
         >
           <DynamicHeroEnvironment />
 
-          <div className="relative z-10 max-w-[68%] sm:max-w-[62%] space-y-2.5">
+          <div className="relative z-10 max-w-[70%] sm:max-w-[64%] space-y-2.5">
             <div className="inline-flex items-center gap-2">
               <span
                 className="w-2.5 h-2.5 rounded-full shrink-0"
                 style={{
-                  backgroundColor: heroIsLive ? '#7AD6B3' : '#F2CF82',
+                  backgroundColor: heroIsLive ? '#5FBF91' : '#E8B45A',
                   boxShadow: heroIsLive
-                    ? '0 0 0 4px rgba(122, 214, 179, 0.25)'
-                    : '0 0 0 4px rgba(242, 207, 130, 0.24)',
+                    ? '0 0 0 4px rgba(95, 191, 145, 0.25)'
+                    : '0 0 0 4px rgba(232, 180, 90, 0.24)',
                 }}
               />
-              <span className="text-[12px] font-bold tracking-[0.06em] uppercase text-[#F5F2FF]/95">
+              <span className="text-[12px] font-semibold tracking-[0.04em] uppercase text-[#F4F1FA]/95">
                 {heroTask ? (heroIsLive ? 'In progress' : 'Up next') : 'All clear'}
               </span>
             </div>
 
             <h2
-              className="font-display text-[26px] sm:text-[30px] font-bold leading-tight text-[#F5F2FF] tracking-[-0.02em]"
+              className="font-display text-[24px] sm:text-[30px] font-bold leading-tight text-[#F4F1FA] tracking-[-0.02em]"
               style={{ textWrap: 'balance' }}
             >
               {heroTask ? heroTask.title : 'Your day is open'}
             </h2>
 
-            <p className="inline-flex items-center gap-2 text-[14px] font-medium text-[#F5F2FF]/88 tabular-nums">
+            <p className="inline-flex items-center gap-2 text-[14px] font-medium text-[#F4F1FA]/88 tabular-nums flex-wrap">
               <Clock size={15} strokeWidth={2.2} className="shrink-0 opacity-90" />
               <span>
                 {heroTask
-                  ? formatRangeShort(heroTask.time, heroTask.endTime, heroTask.plannedMinutes)
-                  : `${dailyTargetMinutes} min daily goal · ${todayMinutes} min logged`}
+                  ? `${formatRangeShort(heroTask.time, heroTask.endTime, heroTask.plannedMinutes)} · ${todayMinutes}/${dailyTargetMinutes}m today`
+                  : `${todayMinutes} / ${dailyTargetMinutes} min focused today`}
               </span>
             </p>
           </div>
@@ -704,7 +725,7 @@ export function TodayScreen({
             <button
               type="button"
               onClick={() => onStartFocusForTask(heroTask ?? undefined)}
-              className="focus-ring motion-press min-h-[46px] px-6 rounded-full bg-[#F5F2FF] text-[#2F2468] text-[14px] font-bold inline-flex items-center gap-2 shadow-[0_8px_20px_-6px_rgba(11,10,20,0.45)] whitespace-nowrap cursor-pointer"
+              className="focus-ring motion-press min-h-[48px] px-6 rounded-[14px] bg-[#F4F1FA] text-[#1B1726] text-[14px] font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
             >
               <Play size={16} fill="currentColor" strokeWidth={2} />
               {isFocusing ? 'Continue focus' : 'Start focus'}
@@ -713,8 +734,8 @@ export function TodayScreen({
             <button
               type="button"
               onClick={() => setTimelineModalOpen(true)}
-              className="focus-ring motion-press min-h-[46px] px-5 rounded-full text-[#F5F2FF] text-[14px] font-semibold inline-flex items-center gap-2 border border-white/22 backdrop-blur-md whitespace-nowrap cursor-pointer"
-              style={{ backgroundColor: 'rgba(20, 16, 44, 0.56)' }}
+              className="focus-ring motion-press min-h-[48px] px-5 rounded-[14px] text-[#F4F1FA] text-[14px] font-semibold inline-flex items-center gap-2 border border-white/22 backdrop-blur-md whitespace-nowrap cursor-pointer"
+              style={{ backgroundColor: 'rgba(11, 9, 18, 0.56)' }}
             >
               <ListTodo size={16} strokeWidth={2.1} />
               Timeline
@@ -786,10 +807,9 @@ export function TodayScreen({
         {/* Compact Arthovate Study Intelligence Summary Card */}
         <section
           aria-label="Study Intelligence summary"
-          className="rounded-[24px] p-4 sm:p-5 border border-[var(--border)] space-y-3.5"
+          className="rounded-[20px] p-4 sm:p-5 border border-[var(--border)] space-y-3.5"
           style={{
-            background: 'linear-gradient(145deg, var(--primary-tint) 0%, var(--surface) 75%)',
-            boxShadow: 'var(--shadow-card)',
+            backgroundColor: 'var(--surface)',
           }}
         >
           <div className="flex items-start justify-between gap-3">
@@ -819,11 +839,10 @@ export function TodayScreen({
             <button
               type="button"
               onClick={() => onOpenIntelligence('overview')}
-              className="focus-ring motion-press min-h-[38px] px-3.5 rounded-full text-[12px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+              className="focus-ring motion-press min-h-[44px] px-4 rounded-[14px] text-[13px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               style={{
                 backgroundColor: 'var(--primary)',
                 color: 'var(--on-primary)',
-                boxShadow: 'var(--primary-glow)',
               }}
             >
               Open Study Assistant
@@ -894,10 +913,9 @@ export function TodayScreen({
         {/* Compact Personal Day Architect Card */}
         <section
           aria-label="Personal Day Architect"
-          className="rounded-[24px] p-4 sm:p-5 border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
+          className="rounded-[20px] p-4 sm:p-5 border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
           style={{
             backgroundColor: 'var(--surface)',
-            boxShadow: 'var(--shadow-card)',
           }}
         >
           <div className="flex items-start gap-3 min-w-0">
@@ -1189,16 +1207,16 @@ export function TodayScreen({
                         type="button"
                         onClick={() => setOpenTaskMenuId((cur) => (cur === task.id ? null : task.id))}
                         aria-label={`More actions for ${task.title}`}
-                        className="focus-ring sm:hidden w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--surface-raised)] cursor-pointer"
+                        className="focus-ring motion-press sm:hidden w-10 h-10 rounded-full flex items-center justify-center hover:bg-[var(--surface-raised)] cursor-pointer"
                         style={{ color: 'var(--text-secondary)' }}
                       >
-                        <MoreVertical size={16} />
+                        <MoreVertical size={17} />
                       </button>
 
                       {openTaskMenuId === task.id && (
                         <div
-                          className="absolute right-0 top-10 w-44 rounded-[18px] p-1.5 border border-[var(--border)] z-40 animate-screen-in"
-                          style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-soft)' }}
+                          className="absolute right-0 top-11 w-44 rounded-[18px] p-1.5 border border-[var(--border-strong)] z-40 animate-screen-in"
+                          style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-elevated)' }}
                         >
                           <button
                             type="button"
@@ -1206,7 +1224,7 @@ export function TodayScreen({
                               setOpenTaskMenuId(null);
                               onStartFocusForTask(task);
                             }}
-                            className="focus-ring w-full min-h-[40px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)]"
+                            className="focus-ring w-full min-h-[44px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)]"
                           >
                             <Play size={14} style={{ color: 'var(--primary)' }} />
                             Focus
@@ -1218,7 +1236,7 @@ export function TodayScreen({
                                 setOpenTaskMenuId(null);
                                 onEditTask(task);
                               }}
-                              className="focus-ring w-full min-h-[40px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)]"
+                              className="focus-ring w-full min-h-[44px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)]"
                             >
                               <Pencil size={14} style={{ color: 'var(--text-secondary)' }} />
                               Edit
@@ -1231,7 +1249,7 @@ export function TodayScreen({
                                 setOpenTaskMenuId(null);
                                 onPostponeTask(task.id);
                               }}
-                              className="focus-ring w-full min-h-[40px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)]"
+                              className="focus-ring w-full min-h-[44px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--surface-raised)]"
                             >
                               <ArrowRight size={14} style={{ color: 'var(--text-secondary)' }} />
                               Tomorrow
@@ -1243,7 +1261,7 @@ export function TodayScreen({
                               setOpenTaskMenuId(null);
                               onDeleteTask(task.id);
                             }}
-                            className="focus-ring w-full min-h-[40px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--error-soft)]"
+                            className="focus-ring w-full min-h-[44px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium hover:bg-[var(--error-soft)]"
                             style={{ color: 'var(--error)' }}
                           >
                             <Trash2 size={14} />
@@ -1343,11 +1361,8 @@ export function TodayScreen({
           </div>
 
           <div
-            className="rounded-[24px] p-4 sm:p-5 grid grid-cols-4 gap-x-2 gap-y-5"
-            style={{
-              backgroundColor: 'var(--surface)',
-              boxShadow: 'var(--shadow-card)',
-            }}
+            className="rounded-[20px] p-4 sm:p-5 grid grid-cols-4 gap-x-2 gap-y-4 border border-[var(--border)]"
+            style={{ backgroundColor: 'var(--surface)' }}
           >
             {visibleTools.map((tool) => {
               const Icon = tool.icon;
@@ -1356,16 +1371,16 @@ export function TodayScreen({
                   key={tool.id}
                   type="button"
                   onClick={tool.onClick}
-                  className="focus-ring rounded-[18px] py-1.5 px-1 flex flex-col items-center gap-2 transition-transform duration-150 hover:scale-[1.03] active:scale-95"
+                  className="focus-ring motion-press rounded-[16px] py-1.5 px-1 flex flex-col items-center gap-1.5 hover:bg-[var(--surface-raised)]/60 transition-colors cursor-pointer"
                 >
                   <span
-                    className="w-[52px] h-[52px] rounded-[16px] flex items-center justify-center"
+                    className="w-[48px] h-[48px] rounded-[14px] flex items-center justify-center"
                     style={{
                       backgroundColor: tool.bg,
                       color: tool.color,
                     }}
                   >
-                    <Icon size={23} strokeWidth={2} />
+                    <Icon size={22} strokeWidth={2} />
                   </span>
                   <span
                     className="text-[12px] font-semibold text-center leading-tight truncate max-w-full"
@@ -1383,15 +1398,16 @@ export function TodayScreen({
       {/* Hourly Timeline Modal Sheet (accessible from Hero pill & Your day) */}
       {timelineModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-[2px] p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center backdrop-blur-[2px] p-0 sm:p-4 motion-modal-backdrop"
+          style={{ backgroundColor: 'var(--scrim)' }}
           role="dialog"
           aria-modal="true"
           aria-label="Daily timeline"
           onClick={() => setTimelineModalOpen(false)}
         >
           <div
-            className="w-full sm:max-w-2xl rounded-t-[28px] sm:rounded-[28px] max-h-[86vh] overflow-y-auto p-5 space-y-4 animate-screen-in border border-[var(--border)]"
-            style={{ backgroundColor: 'var(--surface)' }}
+            className="w-full sm:max-w-2xl rounded-t-[24px] sm:rounded-[20px] max-h-[86vh] overflow-y-auto p-5 space-y-4 motion-sheet-panel sm:motion-modal-panel border border-[var(--border-strong)]"
+            style={{ backgroundColor: 'var(--surface)', boxShadow: 'var(--shadow-elevated)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3">
@@ -1560,10 +1576,10 @@ export function TodayScreen({
                                         onEditTask(task);
                                       }}
                                       aria-label={`Edit ${task.title}`}
-                                      className="focus-ring w-8 h-8 rounded-full flex items-center justify-center bg-[var(--surface)]/80 hover:bg-[var(--surface)]"
+                                      className="focus-ring motion-press w-10 h-10 rounded-full flex items-center justify-center bg-[var(--surface)]/80 hover:bg-[var(--surface)] cursor-pointer"
                                       style={{ color: 'var(--text-secondary)' }}
                                     >
-                                      <Pencil size={13} />
+                                      <Pencil size={14} />
                                     </button>
                                   )}
                                   <button
@@ -1572,7 +1588,7 @@ export function TodayScreen({
                                       setTimelineModalOpen(false);
                                       onStartFocusForTask(task);
                                     }}
-                                    className="focus-ring min-h-[34px] px-3.5 rounded-full text-xs font-bold shrink-0"
+                                    className="focus-ring motion-press min-h-[38px] px-3.5 rounded-full text-xs font-bold shrink-0 cursor-pointer"
                                     style={{ backgroundColor: tone.color, color: '#FFFFFF' }}
                                   >
                                     Focus

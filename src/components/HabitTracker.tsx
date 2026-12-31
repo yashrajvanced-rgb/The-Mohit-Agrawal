@@ -2524,7 +2524,8 @@ function HabitConfirmDialog({
 
   return (
     <div
-      className="motion-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-[3px] p-4"
+      className="motion-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center backdrop-blur-[3px] p-4"
+      style={{ backgroundColor: 'var(--scrim)' }}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -2547,7 +2548,7 @@ function HabitConfirmDialog({
             type="button"
             onClick={onConfirm}
             className="focus-ring motion-press min-h-[40px] px-5 rounded-full text-xs font-bold text-white cursor-pointer"
-            style={{ backgroundColor: danger ? '#B3261E' : 'var(--primary)' }}
+            style={{ backgroundColor: danger ? 'var(--error)' : 'var(--primary)' }}
           >
             {confirmLabel}
           </button>

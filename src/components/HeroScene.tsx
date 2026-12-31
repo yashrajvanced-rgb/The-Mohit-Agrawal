@@ -21,15 +21,15 @@ export function HeroScene() {
         </linearGradient>
 
         <radialGradient id="arth-sky-glow" cx="76%" cy="44%" r="55%">
-          <stop offset="0%" stopColor="#D0C7FF" stopOpacity="0.28" />
-          <stop offset="55%" stopColor="#7664D8" stopOpacity="0.08" />
-          <stop offset="100%" stopColor="#0B0A14" stopOpacity="0" />
+          <stop offset="0%" stopColor="#CFC3FF" stopOpacity="0.26" />
+          <stop offset="55%" stopColor="#7655E0" stopOpacity="0.09" />
+          <stop offset="100%" stopColor="#0B0912" stopOpacity="0" />
         </radialGradient>
 
         <radialGradient id="arth-sun-core" cx="46%" cy="42%" r="58%">
           <stop offset="0%" style={{ stopColor: 'var(--hero-sun-a)' }} />
           <stop offset="68%" style={{ stopColor: 'var(--hero-sun-b)' }} />
-          <stop offset="100%" stopColor="#A99AF5" />
+          <stop offset="100%" stopColor="#B3A0FF" />
         </radialGradient>
 
         <linearGradient id="arth-hill-far" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -54,9 +54,9 @@ export function HeroScene() {
         </linearGradient>
 
         <linearGradient id="arth-left-scrim" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#0B0A14" stopOpacity="0.42" />
-          <stop offset="55%" stopColor="#0B0A14" stopOpacity="0.16" />
-          <stop offset="100%" stopColor="#0B0A14" stopOpacity="0" />
+          <stop offset="0%" stopColor="#0B0912" stopOpacity="0.46" />
+          <stop offset="55%" stopColor="#0B0912" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#0B0912" stopOpacity="0" />
         </linearGradient>
       </defs>
 
@@ -66,16 +66,16 @@ export function HeroScene() {
 
       {/* Concentric halo rings with subtle breathing */}
       <g className="hero-halo-pulse">
-        <circle cx="515" cy="104" r="118" fill="#A99AF5" fillOpacity="0.06" />
-        <circle cx="515" cy="104" r="88" fill="#D0C7FF" fillOpacity="0.09" />
-        <circle cx="515" cy="104" r="62" fill="#F5F2FF" fillOpacity="0.11" />
+        <circle cx="515" cy="104" r="118" fill="#B3A0FF" fillOpacity="0.06" />
+        <circle cx="515" cy="104" r="88" fill="#CFC3FF" fillOpacity="0.09" />
+        <circle cx="515" cy="104" r="62" fill="#F4F1FA" fillOpacity="0.10" />
       </g>
 
       {/* Luminous sun/moon disc */}
       <circle cx="515" cy="104" r="42" fill="url(#arth-sun-core)" />
 
       {/* Distant birds */}
-      <g stroke="#F5F2FF" strokeWidth="2.1" strokeLinecap="round" fill="none" strokeOpacity="0.82">
+      <g stroke="#F4F1FA" strokeWidth="2.1" strokeLinecap="round" fill="none" strokeOpacity="0.80">
         <path d="M558 54 Q564 47 570 54 Q576 47 582 54" />
         <path d="M578 70 Q583 64 588 70 Q593 64 598 70" strokeWidth="1.8" strokeOpacity="0.68" />
       </g>
@@ -125,7 +125,7 @@ export function HeroScene() {
       />
 
       {/* Soft ambient lavender light specks */}
-      <g fill="#F5F2FF">
+      <g fill="#F4F1FA">
         <circle className="hero-spark-drift" cx="430" cy="48" r="1.8" />
         <circle className="hero-spark-drift" style={{ animationDelay: '1.6s' }} cx="645" cy="42" r="2.1" />
         <circle className="hero-spark-drift" style={{ animationDelay: '3.1s' }} cx="388" cy="94" r="1.4" />

@@ -86,11 +86,12 @@ interface FocusScreenProps {
 
 type FocusBodyTab = 'session' | 'analytics' | 'history';
 
-const PURPLE_TOP = '#181238';
-const PURPLE_BOTTOM = '#322470';
-const GOLD = '#F2CF82';
-const LAVENDER = '#A99AF5';
-const UNASSIGNED_COLOR = '#8C88A6';
+const PURPLE_TOP = '#120E24';
+const PURPLE_BOTTOM = '#241A47';
+const FOREST_BOTTOM = '#12261F';
+const GOLD = '#E8B45A';
+const LAVENDER = '#B3A0FF';
+const UNASSIGNED_COLOR = '#8F88A3';
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -183,11 +184,12 @@ function PlayPauseMorphButton({
       type="button"
       onClick={onClick}
       aria-label={running ? 'Pause session' : 'Start session'}
-      className="focus-ring w-[88px] h-[88px] rounded-full bg-[#A99AF5] flex items-center justify-center shadow-[0_14px_32px_-8px_rgba(11,10,20,0.62)] transition-transform duration-150 ease-out active:scale-[0.9] hover:scale-[1.03] cursor-pointer"
+      className="focus-ring w-[88px] h-[88px] rounded-full bg-[#B3A0FF] flex items-center justify-center transition-transform duration-150 ease-out active:scale-[0.94] hover:scale-[1.03] cursor-pointer"
+      style={{ boxShadow: '0 12px 28px -8px rgba(11, 9, 18, 0.58)' }}
     >
       <svg viewBox="0 0 32 32" className="w-8 h-8" aria-hidden="true">
-        <path d={leftShape} fill="#161130" />
-        <path d={rightShape} fill="#161130" />
+        <path d={leftShape} fill="#15121F" />
+        <path d={rightShape} fill="#15121F" />
       </svg>
     </button>
   );
@@ -547,14 +549,18 @@ export function FocusScreen({
 
   return (
     <div className="relative -mx-5 sm:-mx-7 lg:-mx-10 -mt-6 animate-screen-in">
-      {/* Curved Arthovate purple canopy header */}
+      {/* Dusk purple & forest canopy header (expands cleanly when running) */}
       <section
-        className="rounded-b-[40px] px-5 sm:px-8 pt-6 pb-8 flex flex-col items-center text-center shadow-[0_18px_44px_-16px_rgba(11,10,20,0.68)]"
+        className={`rounded-b-[32px] px-5 sm:px-8 pt-6 flex flex-col items-center text-center border-b border-white/10 ${
+          running ? 'pb-12 min-h-[78vh] justify-center' : 'pb-8'
+        }`}
         style={{
-          background: running
-            ? `linear-gradient(180deg, #0B0A14 0%, ${PURPLE_TOP} 48%, ${PURPLE_BOTTOM} 100%)`
-            : `linear-gradient(180deg, ${PURPLE_TOP} 0%, ${PURPLE_BOTTOM} 100%)`,
-          transition: reducedMotion ? 'none' : 'background 600ms ease',
+          background: timer.onBreak
+            ? `linear-gradient(180deg, #0B0912 0%, ${FOREST_BOTTOM} 100%)`
+            : running
+              ? `linear-gradient(180deg, #0B0912 0%, ${PURPLE_TOP} 52%, ${PURPLE_BOTTOM} 100%)`
+              : `linear-gradient(180deg, ${PURPLE_TOP} 0%, ${PURPLE_BOTTOM} 100%)`,
+          transition: reducedMotion ? 'none' : 'background 500ms ease, min-height 240ms cubic-bezier(0.2, 0.8, 0.2, 1)',
         }}
       >
         {/* Mode switcher + sound toggle */}
@@ -574,7 +580,7 @@ export function FocusScreen({
                   className="focus-ring py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                   style={{
                     backgroundColor: active ? LAVENDER : 'transparent',
-                    color: active ? '#161130' : 'rgba(245, 242, 255, 0.72)',
+                    color: active ? '#15121F' : 'rgba(244, 241, 250, 0.74)',
                   }}
                 >
                   {m.label}
@@ -595,15 +601,15 @@ export function FocusScreen({
         </div>
 
         {/* Status pill */}
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/10 text-[11px] font-semibold text-[#F1F4EF]/90 mb-2">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/10 text-[11px] font-semibold text-[#F4F1FA]/92 mb-2">
           <span
             className="w-1.5 h-1.5 rounded-full"
             style={{
               backgroundColor: running
-                ? '#7AD6B3'
+                ? '#5FBF91'
                 : !idle
                   ? GOLD
-                  : 'rgba(241,244,239,0.55)',
+                  : 'rgba(244,241,250,0.55)',
             }}
           />
           <span>{headerStatusLabel}</span>
@@ -619,10 +625,10 @@ export function FocusScreen({
           )}
         </div>
 
-        <h1 className="font-display text-[26px] sm:text-[30px] font-bold text-[#F1F4EF] tracking-[-0.02em] leading-tight">
+        <h1 className="font-display text-[26px] sm:text-[30px] font-bold text-[#F4F1FA] tracking-[-0.02em] leading-tight">
           {headerTitle}
         </h1>
-        <p className="text-[13px] text-[#F1F4EF]/75 mt-1 max-w-md truncate">
+        <p className="text-[13px] text-[#F4F1FA]/75 mt-1 max-w-md truncate">
           {timer.topic?.trim() || timer.taskTitle.trim() || (selectedSubject ? selectedSubject.name : 'Unassigned focus session')}
         </p>
 
@@ -670,7 +676,7 @@ export function FocusScreen({
                   <button
                     type="button"
                     onClick={() => onUpdatePomodoroConfig({ ...DEFAULT_POMODORO_CONFIG })}
-                    className="focus-ring text-[11px] font-semibold text-[#A99AF5] hover:underline cursor-pointer"
+                    className="focus-ring text-[11px] font-semibold text-[#B3A0FF] hover:underline cursor-pointer"
                   >
                     Reset defaults (25/5/15 · 4)
                   </button>
@@ -751,7 +757,7 @@ export function FocusScreen({
         )}
 
         {clockWarning && (
-          <div className="mt-2.5 max-w-md rounded-xl px-3 py-1.5 bg-[#F2CF82]/15 border border-[#F2CF82]/35 text-[11px] text-[#F2CF82] inline-flex items-center gap-1.5">
+          <div className="mt-2.5 max-w-md rounded-[14px] px-3 py-1.5 bg-[#E8B45A]/15 border border-[#E8B45A]/35 text-[11px] text-[#E8B45A] inline-flex items-center gap-1.5">
             <AlertTriangle size={12} />
             <span>Device clock changed — elapsed time is safely clamped.</span>
           </div>
@@ -767,7 +773,11 @@ export function FocusScreen({
               if (mins !== timer.minutes) onSetMinutes(mins);
             }}
           >
-            <div className={`font-display ${hh > 0 ? 'text-[42px]' : 'text-[54px]'} font-bold text-[#F1F4EF] leading-none tabular-nums tracking-[-0.02em]`}>
+            <div
+              className={`font-display ${
+                hh > 0 ? 'text-[42px] leading-none' : 'text-[60px] sm:text-[64px] leading-[72px]'
+              } font-bold text-[#F4F1FA] tabular-nums tracking-[-0.025em]`}
+            >
               {readout}
             </div>
             <div className="text-[12px] font-medium text-[#F1F4EF]/75 mt-2">
@@ -806,7 +816,7 @@ export function FocusScreen({
                 style={{
                   backgroundColor: timer.minutes === m ? LAVENDER : 'rgba(0,0,0,0.25)',
                   borderColor: timer.minutes === m ? LAVENDER : 'rgba(255,255,255,0.12)',
-                  color: timer.minutes === m ? '#161130' : 'rgba(241,244,239,0.85)',
+                  color: timer.minutes === m ? '#15121F' : 'rgba(244,241,250,0.85)',
                 }}
               >
                 {m}m

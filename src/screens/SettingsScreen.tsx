@@ -54,11 +54,11 @@ interface SettingsScreenProps {
   onReplayOnboarding: () => void;
 }
 
-const SUBJECT_SWATCHES = ['#7664D8', '#A99AF5', '#7AD6B3', '#E6C782', '#9AC6F0', '#F2A8BE'];
+const SUBJECT_SWATCHES = ['#7655E0', '#B3A0FF', '#5FBF91', '#E8B45A', '#8EC0F0', '#EFA3BA'];
 const ACCENT_OPTIONS: { id: AccentTheme; label: string; color: string }[] = [
-  { id: 'purple', label: 'Arthovate Purple', color: '#7664D8' },
-  { id: 'sage', label: 'Calm Sage', color: '#8FD1A2' },
-  { id: 'amber', label: 'Warm Amber', color: '#E6C275' },
+  { id: 'purple', label: 'Arthovate Purple', color: '#7655E0' },
+  { id: 'sage', label: 'Forest Sage', color: '#5FBF91' },
+  { id: 'amber', label: 'Warm Amber', color: '#E8B45A' },
   { id: 'rose', label: 'Soft Rose', color: '#F2A8C0' },
 ];
 
@@ -400,13 +400,32 @@ export function SettingsScreen({
               />
             </label>
 
-            <div className="flex items-center justify-between gap-4 py-3">
-              <div className="flex items-start gap-3">
+            <div className="flex items-start justify-between gap-4 py-3">
+              <div className="flex items-start gap-3 min-w-0">
                 <Bell size={18} className="mt-0.5 shrink-0" style={{ color: 'var(--primary)' }} />
-                <div>
-                  <div className="text-sm font-semibold">Browser notifications</div>
-                  <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    {notifFeedback || 'Gentle alerts when a focus block or break finishes.'}
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-sm font-semibold">Study notifications</div>
+                  <div className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                    {notifFeedback ||
+                      (typeof window === 'undefined' || !('Notification' in window)
+                        ? 'System notifications are unavailable in this runtime. In-app banners and audio chimes stay active while the app is open.'
+                        : Notification.permission === 'granted'
+                          ? 'Allowed while the app is open. Background/reboot Android alarms require the native local-notifications plugin.'
+                          : Notification.permission === 'denied'
+                            ? 'Blocked by browser/system settings. Re-enable notifications in device settings to receive alerts.'
+                            : 'Tap Enable to allow gentle alerts when a focus block or study reminder is due.')}
+                  </div>
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                    Status:{' '}
+                    {typeof window === 'undefined' || !('Notification' in window)
+                      ? 'In-app only (no native alarm plugin installed)'
+                      : Notification.permission === 'granted'
+                        ? settings.notificationsEnabled
+                          ? 'Enabled'
+                          : 'Paused in app'
+                        : Notification.permission === 'denied'
+                          ? 'Permission denied'
+                          : 'Not yet enabled'}
                   </div>
                 </div>
               </div>
@@ -414,7 +433,7 @@ export function SettingsScreen({
                 tone="purple"
                 variant={settings.notificationsEnabled ? 'soft' : 'outline'}
                 onClick={handleRequestNotifications}
-                className="min-h-[38px] px-4 text-xs"
+                className="min-h-[44px] px-4 text-xs shrink-0"
               >
                 {settings.notificationsEnabled ? 'Enabled' : 'Enable'}
               </PillButton>
@@ -905,7 +924,7 @@ export function SettingsScreen({
                   onResetAll();
                 }}
                 className="focus-ring min-h-[44px] px-5 rounded-full text-sm font-bold text-white"
-                style={{ backgroundColor: '#B3261E' }}
+                style={{ backgroundColor: 'var(--error)' }}
               >
                 Reset all
               </button>
